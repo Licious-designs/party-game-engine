@@ -1,5 +1,5 @@
 // ==========================================================
-// MILESTONE 7: SCAVENGER HUNT (SPRINT) + CHRISTMAS CONNECTIONS
+// SCAVENGER HUNT (SPRINT) + CHRISTMAS CONNECTIONS
 // ==========================================================
 
 const CONN_COLORS = {
@@ -27,7 +27,6 @@ export function renderSprintHost(panel, roomCode, round, roundId, roomData, h) {
   const sprints = round.sprints || [{ prompt: "Bring back the most questionable giftable item in your house", seconds: 60 }];
   const votePoints = round.votePoints || [30, 20, 10];
 
-  // 1. ROUND INTRO
   if (state.phase === "round_intro") {
     panel.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
@@ -58,7 +57,6 @@ export function renderSprintHost(panel, roomCode, round, roundId, roomData, h) {
   const voteEntries = Object.entries(votesObj);
   const isLast = idx >= sprints.length - 1;
 
-  // 2. TIMER PHASE
   if (state.phase === "sprint_timer") {
     const remaining = Math.max(0, Math.ceil(((state.clockEndsAt || 0) - Date.now()) / 1000));
     panel.innerHTML = `
@@ -69,17 +67,21 @@ export function renderSprintHost(panel, roomCode, round, roundId, roomData, h) {
           <p class="muted" style="margin-top: 4px;">Timer: ~${remaining}s remaining (players are hunting!)</p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="addSprintTimeBtn" class="btn btn-ghost btn-sm">+15s</button>
           <button id="openVotingBtn" class="btn btn-gold">🗳️ Open Phone Voting ▶</button>
         </div>
       </div>
     `;
+    document.getElementById("addSprintTimeBtn").onclick = () => {
+      const base = Math.max(Date.now(), state.clockEndsAt || Date.now());
+      update(ref(db, `rooms/${roomCode}/state`), { clockEndsAt: base + 15000 });
+    };
     document.getElementById("openVotingBtn").onclick = () => {
       update(ref(db, `rooms/${roomCode}/state`), { phase: "sprint_vote", clockEndsAt: 0 });
     };
     return;
   }
 
-  // 3. VOTING PHASE
   if (state.phase === "sprint_vote") {
     panel.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
@@ -107,7 +109,6 @@ export function renderSprintHost(panel, roomCode, round, roundId, roomData, h) {
         }))
         .sort((a, b) => b.votes - a.votes);
 
-      // Assign points by rank (ties share the same rank's points)
       let rankIdx = 0;
       for (let i = 0; i < ranked.length; i++) {
         if (i > 0 && ranked[i].votes < ranked[i - 1].votes) rankIdx = i;
@@ -124,7 +125,6 @@ export function renderSprintHost(panel, roomCode, round, roundId, roomData, h) {
     return;
   }
 
-  // 4. REVEAL PHASE
   if (state.phase === "sprint_reveal") {
     const results = state.sprintResults || [];
     panel.innerHTML = `
@@ -171,7 +171,7 @@ export function renderSprintScreen(appEl, round, roundId, val, lastKeyObj, h) {
   const sprint = sprints[idx] || { prompt: "Scavenger Hunt!" };
   const voteKey = state.sprintKey || `${roundId}_s${idx}`;
   const votesObj = (val.votes && val.votes[voteKey]) || {};
-  const playerCount = Object.keys(val.players || {}).length;
+  const playersObj = val.players || {};
 
   if (state.phase === "sprint_timer") {
     const key = `stimer|${voteKey}|${state.clockEndsAt}`;
@@ -203,11 +203,15 @@ export function renderSprintScreen(appEl, round, roundId, val, lastKeyObj, h) {
   clearScreenTimer();
 
   if (state.phase === "sprint_vote") {
-    const count = Object.keys(votesObj).length;
+    const pillsHtml = Object.entries(playersObj).map(([uid, p]) => {
+      const done = !!votesObj[uid];
+      return `<div class="player-chip ${done ? "locked-in" : ""}">${done ? "✓" : "⏳"} ${escapeHtml(p.name)}</div>`;
+    }).join("");
+
     const key = `svote|${voteKey}`;
     if (key === lastKeyObj.val) {
-      const el = document.getElementById("screenVoteCount");
-      if (el) el.textContent = `${count} / ${playerCount}`;
+      const el = document.getElementById("screenVotePills");
+      if (el) el.innerHTML = pillsHtml;
       return;
     }
     lastKeyObj.val = key;
@@ -216,7 +220,8 @@ export function renderSprintScreen(appEl, round, roundId, val, lastKeyObj, h) {
       <div class="round-banner">
         <span class="tag" style="font-size: 1.05rem; padding: 6px 14px;">🗳️ Time to Vote!</span>
         <h1 style="font-size: 2.8rem; margin: 18px 0;">${escapeHtml(sprint.prompt)}</h1>
-        <p class="muted" style="font-size: 1.35rem;">Vote for the best entry on your phone — <strong id="screenVoteCount" style="color: var(--highlight);">${count} / ${playerCount}</strong> voted</p>
+        <p class="muted" style="font-size: 1.25rem;">Vote for the best entry on your phone:</p>
+        <div id="screenVotePills" class="player-grid">${pillsHtml}</div>
       </div>
     `;
     return;
@@ -317,7 +322,6 @@ export function renderConnectionsHost(panel, roomCode, round, roundId, roomData,
   const totalGroups = groups.length;
   const mistakesAllowed = round.mistakesAllowed || 4;
 
-  // 1. ROUND INTRO
   if (state.phase === "round_intro") {
     panel.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
@@ -356,7 +360,6 @@ export function renderConnectionsHost(panel, roomCode, round, roundId, roomData,
     return c && c.key === connKey && c.finished;
   }).length;
 
-  // 2. LIVE PLAY
   if (state.phase === "connections_play") {
     panel.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px;">
@@ -372,7 +375,7 @@ export function renderConnectionsHost(panel, roomCode, round, roundId, roomData,
           const c = connData[uid] && connData[uid].key === connKey ? connData[uid] : { foundGroups: [], mistakes: 0, finished: false, won: false };
           const found = (c.foundGroups || []).length;
           return `
-            <div class="player-chip" style="border: 2px solid ${c.won ? "var(--success)" : c.finished ? "var(--accent)" : "var(--tile)"};">
+            <div class="player-chip ${c.won ? "locked-in" : ""}">
               ${escapeHtml(p.name)} — ${found}/${totalGroups} ${c.won ? "✅" : c.finished ? "💀" : `(${mistakesAllowed - (c.mistakes || 0)}❤)`}
             </div>
           `;
@@ -388,8 +391,8 @@ export function renderConnectionsHost(panel, roomCode, round, roundId, roomData,
         const foundCount = (c.foundGroups || []).length;
         let pts = foundCount * 15;
         if (foundCount === totalGroups && totalGroups > 0) {
-          pts += 15; // Solve bonus
-          if ((c.mistakes || 0) === 0) pts += 10; // Flawless bonus
+          pts += 15;
+          if ((c.mistakes || 0) === 0) pts += 10;
         }
         if (pts > 0) await adjustPlayerScore(roomCode, uid, pts);
         summary.push({ uid, name: p.name, foundCount, mistakes: c.mistakes || 0, pts });
@@ -405,7 +408,6 @@ export function renderConnectionsHost(panel, roomCode, round, roundId, roomData,
     return;
   }
 
-  // 3. REVEAL
   if (state.phase === "connections_reveal") {
     const summary = state.connectionsSummary || [];
     panel.innerHTML = `
@@ -489,7 +491,6 @@ export function renderConnectionsScreen(appEl, round, roundId, val, lastKeyObj, 
   }
 }
 
-// Local phone selection state for Connections
 let connSelected = [];
 let connFeedback = "";
 let connActiveKey = "";
@@ -604,7 +605,6 @@ export function renderConnectionsPlayer(appEl, code, round, roundId, val, curren
         if (connSelected.length !== 4) return;
         subBtn.disabled = true;
 
-        // Check if selection matches any unsolved group
         let matchedIdx = -1;
         let oneAway = false;
         groups.forEach((g, gIdx) => {

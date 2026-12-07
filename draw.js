@@ -1,8 +1,14 @@
 // ==========================================================
-// MILESTONE 6: DRAW & GUESS ENGINE (v2: Background Grading + Grand Reveal)
+// DRAW & GUESS ENGINE (With Timer, Lock-In Pills & Phone Preview)
 // ==========================================================
 
-let hostGradingIdx = null; // Lets host grade Drawing 1 while players guess Drawing 2
+let hostGradingIdx = null;
+let drawClockInterval = null;
+
+function clearDrawClock() {
+  if (drawClockInterval) clearInterval(drawClockInterval);
+  drawClockInterval = null;
+}
 
 export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
   const { db, ref, update, remove, escapeHtml, normalizeAnswer, adjustPlayerScore } = h;
@@ -17,8 +23,9 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
   ];
   const guesserPts = round.guesserPoints || 10;
   const artistPts = round.pointsPerCorrectGuess || 10;
+  const drawSecs = round.drawSeconds || 90;
 
-  // 1. ROUND INTRO -> START DRAWING
+  // 1. ROUND INTRO
   if (state.phase === "round_intro") {
     hostGradingIdx = null;
     const playerCount = Object.keys(playersObj).length;
@@ -28,7 +35,7 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
         <div>
           <h3 style="color: var(--highlight);">🎨 ${escapeHtml(round.title)}</h3>
-          <p class="muted">${prompts.length} unique prompts ready for ${playerCount} player(s). Everyone draws simultaneously!</p>
+          <p class="muted">${prompts.length} unique prompts ready for ${playerCount} player(s). Default draw timer: ${drawSecs}s.</p>
           ${notEnoughPrompts ? `<p class="error-msg" style="margin-top: 8px;">Heads up: You have ${playerCount} players but only ${prompts.length} prompts, so some will repeat.</p>` : ""}
         </div>
         <button id="startDrawingBtn" class="btn btn-success" ${playerCount === 0 ? "disabled" : ""}>Start Drawing Phase ▶</button>
@@ -49,6 +56,7 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
           drawAssignments: assignments,
           drawQueue: [],
           currentDrawIndex: 0,
+          clockEndsAt: Date.now() + drawSecs * 1000,
           acceptingAnswers: true
         });
       };
@@ -56,32 +64,42 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
     return;
   }
 
-  // 2. DRAWING PHASE (WAITING FOR ARTISTS)
+  // 2. DRAWING PHASE
   if (state.phase === "draw_canvas") {
     const assignments = state.drawAssignments || {};
     const uids = Object.keys(assignments);
     const submittedIds = uids
       .map(uid => `${roundId}_${uid}`)
       .filter(id => drawingsObj[id] && drawingsObj[id].imageDataUrl);
+    const rem = state.clockEndsAt ? Math.max(0, Math.ceil((state.clockEndsAt - Date.now()) / 1000)) : 0;
 
     panel.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px;">
         <div>
           <span class="tag">🎨 Drawing Phase</span>
+          ${state.clockEndsAt ? `<span class="tag" style="margin-left: 6px;">⏱ ~${rem}s left</span>` : ""}
           <h3 style="margin-top: 6px;">Artists at Work (${submittedIds.length} / ${uids.length} submitted)</h3>
         </div>
-        <button id="startGuessingBtn" class="btn btn-gold" ${submittedIds.length === 0 ? "disabled" : ""}>
-          Start Guessing Phase (${submittedIds.length}) ▶
-        </button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="addDrawTimeBtn" class="btn btn-ghost btn-sm">+15s</button>
+          <button id="startGuessingBtn" class="btn btn-gold" ${submittedIds.length === 0 ? "disabled" : ""}>
+            Start Guessing Phase (${submittedIds.length}) ▶
+          </button>
+        </div>
       </div>
       <div class="player-grid" style="justify-content: flex-start;">
         ${uids.map(uid => {
           const name = (playersObj[uid] && playersObj[uid].name) || "Player";
           const done = !!(drawingsObj[`${roundId}_${uid}`] && drawingsObj[`${roundId}_${uid}`].imageDataUrl);
-          return `<div class="player-chip" style="border: 2px solid ${done ? "var(--success)" : "var(--tile)"};">${done ? "✅" : "✏️"} ${escapeHtml(name)}</div>`;
+          return `<div class="player-chip ${done ? "locked-in" : ""}">${done ? "✓" : "✏️"} ${escapeHtml(name)}</div>`;
         }).join("")}
       </div>
     `;
+
+    document.getElementById("addDrawTimeBtn").onclick = () => {
+      const base = Math.max(Date.now(), state.clockEndsAt || Date.now());
+      update(ref(db, `rooms/${roomCode}/state`), { clockEndsAt: base + 15000 });
+    };
 
     const guessBtn = document.getElementById("startGuessingBtn");
     if (guessBtn) {
@@ -91,6 +109,7 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
           phase: "draw_guess",
           drawQueue: submittedIds,
           currentDrawIndex: 0,
+          clockEndsAt: 0,
           acceptingAnswers: true
         });
       };
@@ -118,7 +137,6 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
       }
     }
 
-    // Auto-grade exact matches across ALL drawings in the queue
     queue.forEach((qid) => {
       const d = drawingsObj[qid];
       if (!d || !d.guesses) return;
@@ -135,7 +153,6 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
     const guessEntries = gradingDrawing && gradingDrawing.guesses ? Object.entries(gradingDrawing.guesses) : [];
     const isLastLive = liveIdx >= queue.length - 1;
 
-    // Build selector pills so host can grade ANY drawing while players guess the live one
     const tabsHtml = queue.map((qid, i) => {
       const d = drawingsObj[qid];
       const ungradedCount = d && d.guesses ? Object.values(d.guesses).filter(g => !g.graded).length : 0;
@@ -161,7 +178,7 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
       </div>
 
       <div style="margin-bottom: 14px;">
-        <p class="muted" style="margin-bottom: 6px;">Select a drawing to grade (you can grade previous drawings while players guess the live one):</p>
+        <p class="muted" style="margin-bottom: 6px;">Select a drawing to grade in the background:</p>
         <div style="display: flex; gap: 6px; flex-wrap: wrap;">${tabsHtml}</div>
       </div>
 
@@ -236,24 +253,45 @@ export function renderDrawScreen(appEl, round, roundId, val, lastKeyObj, h) {
   if (state.phase === "draw_canvas") {
     const assignments = state.drawAssignments || {};
     const uids = Object.keys(assignments);
-    const doneCount = uids.filter(uid => drawingsObj[`${roundId}_${uid}`] && drawingsObj[`${roundId}_${uid}`].imageDataUrl).length;
-    const key = `dc|${roundId}`;
+    const pillsHtml = uids.map(uid => {
+      const name = (playersObj[uid] && playersObj[uid].name) || "Player";
+      const done = !!(drawingsObj[`${roundId}_${uid}`] && drawingsObj[`${roundId}_${uid}`].imageDataUrl);
+      return `<div class="player-chip ${done ? "locked-in" : ""}">${done ? "✓" : "✏️"} ${escapeHtml(name)}</div>`;
+    }).join("");
+
+    const key = `dc|${roundId}|${state.clockEndsAt || 0}`;
     if (key === lastKeyObj.val) {
-      const el = document.getElementById("screenDrawCount");
-      if (el) el.textContent = `${doneCount} / ${uids.length}`;
+      const el = document.getElementById("screenDrawPills");
+      if (el) el.innerHTML = pillsHtml;
       return;
     }
     lastKeyObj.val = key;
+    clearDrawClock();
 
     appEl.innerHTML = `
       <div class="round-banner">
         <p style="color: var(--highlight); font-size: 1.4rem; font-weight: 800; letter-spacing: 0.1em;">🎨 ${escapeHtml(round.title)}</p>
-        <h1 style="font-size: 3.2rem; margin: 16px 0;">Check Your Phone & Draw!</h1>
-        <p class="muted" style="font-size: 1.4rem;">Drawings submitted: <strong id="screenDrawCount" style="color: var(--highlight);">${doneCount} / ${uids.length}</strong></p>
+        <h1 style="font-size: 3.1rem; margin: 14px 0;">Check Your Phone & Draw!</h1>
+        ${state.clockEndsAt ? `<div id="drawBigClock" class="inline-timer-pill" style="font-size: 1.8rem; padding: 8px 24px; margin-bottom: 14px;">--</div>` : ""}
+        <div id="screenDrawPills" class="player-grid">${pillsHtml}</div>
       </div>
     `;
+
+    if (state.clockEndsAt) {
+      const tick = () => {
+        const el = document.getElementById("drawBigClock");
+        if (!el) { clearDrawClock(); return; }
+        const rem = Math.max(0, Math.ceil((state.clockEndsAt - Date.now()) / 1000));
+        el.textContent = rem > 0 ? `⏱ ${rem}s` : "⏱ TIME'S UP!";
+        el.style.borderColor = rem <= 10 ? "var(--accent)" : "var(--highlight)";
+      };
+      tick();
+      drawClockInterval = setInterval(tick, 300);
+    }
     return;
   }
+
+  clearDrawClock();
 
   if (state.phase === "draw_guess") {
     const queue = state.drawQueue || [];
@@ -263,13 +301,16 @@ export function renderDrawScreen(appEl, round, roundId, val, lastKeyObj, h) {
     if (!drawing) return;
 
     const guessesObj = drawing.guesses || {};
-    const guessCount = Object.keys(guessesObj).length;
-    const totalGuessers = Math.max(0, Object.keys(playersObj).length - 1);
+    const guessers = Object.entries(playersObj).filter(([uid]) => uid !== drawing.artistUid);
+    const pillsHtml = guessers.map(([uid, p]) => {
+      const done = !!guessesObj[uid];
+      return `<div class="player-chip ${done ? "locked-in" : ""}">${done ? "✓" : "⏳"} ${escapeHtml(p.name)}</div>`;
+    }).join("");
 
     const key = `dg|${itemId}`;
     if (key === lastKeyObj.val) {
-      const el = document.getElementById("screenGuessCount");
-      if (el) el.textContent = `${guessCount} / ${totalGuessers}`;
+      const el = document.getElementById("screenGuessPills");
+      if (el) el.innerHTML = pillsHtml;
       return;
     }
     lastKeyObj.val = key;
@@ -279,12 +320,12 @@ export function renderDrawScreen(appEl, round, roundId, val, lastKeyObj, h) {
       <div class="drawing-display-box">
         <img src="${drawing.imageDataUrl}" alt="Player Drawing" />
       </div>
-      <p class="muted" style="font-size: 1.3rem;">Type your guess on your phone — <strong id="screenGuessCount">${guessCount} / ${totalGuessers}</strong> guessed</p>
+      <div id="screenGuessPills" class="player-grid">${pillsHtml}</div>
     `;
     return;
   }
 
-  // GRAND REVEAL GALLERY AT THE END
+  // GRAND REVEAL GALLERY
   if (state.phase === "draw_reveal") {
     const queue = state.drawQueue || [];
     const key = `dr_all|${queue.join(",")}|${queue.map(id => Object.values((drawingsObj[id] && drawingsObj[id].guesses) || {}).filter(g => g.correct).length).join(",")}`;
@@ -408,7 +449,7 @@ export function renderDrawPlayer(appEl, code, round, roundId, val, currentUser, 
         document.querySelectorAll(".color-swatch").forEach(b => b.classList.remove("active"));
         sw.classList.add("active");
         ctx.strokeStyle = sw.dataset.color;
-        ctx.lineWidth = sw.dataset.color === "#FFFFFF" ? 16 : 8; // Slightly wider for white/eraser
+        ctx.lineWidth = sw.dataset.color === "#FFFFFF" ? 16 : 8;
       };
     });
 
@@ -438,7 +479,7 @@ export function renderDrawPlayer(appEl, code, round, roundId, val, currentUser, 
     return;
   }
 
-  // 2. GUESSING PHASE
+  // 2. GUESSING PHASE (Now shows drawing right on the player's phone!)
   if (state.phase === "draw_guess") {
     const queue = state.drawQueue || [];
     const itemId = queue[state.currentDrawIndex || 0];
@@ -450,7 +491,8 @@ export function renderDrawPlayer(appEl, code, round, roundId, val, currentUser, 
         <div style="max-width: 420px; width: 100%;" class="card">
           <span class="tag">🎨 Your Drawing</span>
           <h2 style="color: var(--highlight); margin: 12px 0;">Sit Tight!</h2>
-          <p class="muted">Everyone else is guessing your masterpiece right now. You earn points for every correct guess!</p>
+          <p class="muted">Everyone else is guessing your masterpiece right now!</p>
+          <img src="${drawing.imageDataUrl}" alt="Your Drawing" style="width: 100%; max-height: 220px; object-fit: contain; background: #fff; border-radius: 10px; margin-top: 12px;" />
         </div>
       `;
       return;
@@ -463,14 +505,14 @@ export function renderDrawPlayer(appEl, code, round, roundId, val, currentUser, 
     appEl.innerHTML = `
       <div style="max-width: 420px; width: 100%;" class="card">
         <span class="tag">🎨 Guess the Drawing</span>
-        <h2 style="margin: 12px 0;">What is on the Big Screen?</h2>
+        <img src="${drawing.imageDataUrl}" alt="Drawing" style="width: 100%; max-height: 230px; object-fit: contain; background: #fff; border-radius: 10px; border: 2px solid var(--highlight); margin: 12px 0;" />
         ${myGuess ? `
-          <div style="background: var(--bg); padding: 16px; border-radius: var(--radius); border: 2px solid var(--success);">
+          <div style="background: var(--bg); padding: 14px; border-radius: var(--radius); border: 2px solid var(--success);">
             <p class="muted">Guess locked in:</p>
-            <h3 style="color: var(--highlight); margin-top: 6px;">"${escapeHtml(myGuess.text)}"</h3>
+            <h3 style="color: var(--highlight); margin-top: 4px;">"${escapeHtml(myGuess.text)}"</h3>
           </div>
         ` : `
-          <input type="text" id="drawGuessInput" data-item-id="${itemId}" placeholder="Type your guess..." autocomplete="off" style="margin-bottom: 14px;" />
+          <input type="text" id="drawGuessInput" data-item-id="${itemId}" placeholder="Type your guess..." autocomplete="off" style="margin-bottom: 12px;" />
           <button id="submitGuessBtn" class="btn btn-gold" style="width: 100%;">Submit Guess</button>
         `}
       </div>
