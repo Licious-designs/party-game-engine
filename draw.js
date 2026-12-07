@@ -1,24 +1,35 @@
 // ==========================================================
-// MILESTONE 6: DRAW & GUESS ENGINE
+// MILESTONE 6: DRAW & GUESS ENGINE (v2: Background Grading + Grand Reveal)
 // ==========================================================
 
+let hostGradingIdx = null; // Lets host grade Drawing 1 while players guess Drawing 2
+
 export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
-  const { db, ref, set, update, remove, escapeHtml, normalizeAnswer, adjustPlayerScore } = h;
+  const { db, ref, update, remove, escapeHtml, normalizeAnswer, adjustPlayerScore } = h;
   const state = roomData.state || {};
   const playersObj = roomData.players || {};
   const drawingsObj = roomData.drawings || {};
-  const prompts = round.prompts || ["Snowman", "Santa stuck in a chimney", "Gingerbread House"];
+  const prompts = round.prompts || [
+    "Santa stuck in a chimney", "Angry Gingerbread Man", "Rudolph with a cold",
+    "Elf on a Shelf", "Snowman melting", "Ugly Christmas Sweater",
+    "Reindeer on strike", "Grinch stealing a tree", "Fruitcake", "Krampus",
+    "Nutcracker", "Mistletoe"
+  ];
   const guesserPts = round.guesserPoints || 10;
   const artistPts = round.pointsPerCorrectGuess || 10;
 
   // 1. ROUND INTRO -> START DRAWING
   if (state.phase === "round_intro") {
+    hostGradingIdx = null;
     const playerCount = Object.keys(playersObj).length;
+    const notEnoughPrompts = prompts.length < playerCount;
+
     panel.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
         <div>
           <h3 style="color: var(--highlight);">🎨 ${escapeHtml(round.title)}</h3>
-          <p class="muted">${prompts.length} prompts ready for ${playerCount} player(s). Everyone draws at the same time!</p>
+          <p class="muted">${prompts.length} unique prompts ready for ${playerCount} player(s). Everyone draws simultaneously!</p>
+          ${notEnoughPrompts ? `<p class="error-msg" style="margin-top: 8px;">Heads up: You have ${playerCount} players but only ${prompts.length} prompts, so some will repeat.</p>` : ""}
         </div>
         <button id="startDrawingBtn" class="btn btn-success" ${playerCount === 0 ? "disabled" : ""}>Start Drawing Phase ▶</button>
       </div>
@@ -75,6 +86,7 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
     const guessBtn = document.getElementById("startGuessingBtn");
     if (guessBtn) {
       guessBtn.onclick = () => {
+        hostGradingIdx = 0;
         update(ref(db, `rooms/${roomCode}/state`), {
           phase: "draw_guess",
           drawQueue: submittedIds,
@@ -86,21 +98,15 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
     return;
   }
 
-  // 3. GUESSING & REVEAL PHASE
+  // 3. GUESSING & BACKGROUND SCORING + GRAND REVEAL
   if (state.phase === "draw_guess" || state.phase === "draw_reveal") {
     const queue = state.drawQueue || [];
-    const idx = state.currentDrawIndex || 0;
-    const itemId = queue[idx];
-    const drawing = drawingsObj[itemId];
-    if (!drawing) return;
+    const liveIdx = state.currentDrawIndex || 0;
+    if (hostGradingIdx === null || hostGradingIdx >= queue.length) hostGradingIdx = liveIdx;
 
-    const guessesObj = drawing.guesses || {};
-    const guessEntries = Object.entries(guessesObj);
-    const normPrompt = normalizeAnswer(drawing.prompt);
-
-    async function setGuessCorrect(guesserUid, isCorrect, statusLabel) {
+    async function setGuessCorrect(itemId, drawing, guesserUid, isCorrect, statusLabel) {
       const gRef = ref(db, `rooms/${roomCode}/drawings/${itemId}/guesses/${guesserUid}`);
-      const prev = guessesObj[guesserUid] || {};
+      const prev = (drawing.guesses && drawing.guesses[guesserUid]) || {};
       const wasCorrect = !!prev.correct;
       await update(gRef, { graded: true, correct: isCorrect, gradeStatus: statusLabel });
       if (isCorrect && !wasCorrect) {
@@ -112,68 +118,110 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
       }
     }
 
-    // Auto-grade exact matches
-    guessEntries.forEach(([uid, g]) => {
-      if (!g.graded && normalizeAnswer(g.text) === normPrompt) {
-        setGuessCorrect(uid, true, "auto");
-      }
+    // Auto-grade exact matches across ALL drawings in the queue
+    queue.forEach((qid) => {
+      const d = drawingsObj[qid];
+      if (!d || !d.guesses) return;
+      const normPrompt = normalizeAnswer(d.prompt);
+      Object.entries(d.guesses).forEach(([uid, g]) => {
+        if (!g.graded && normalizeAnswer(g.text) === normPrompt) {
+          setGuessCorrect(qid, d, uid, true, "auto");
+        }
+      });
     });
 
-    const isLast = idx >= queue.length - 1;
+    const gradingItemId = queue[hostGradingIdx];
+    const gradingDrawing = drawingsObj[gradingItemId];
+    const guessEntries = gradingDrawing && gradingDrawing.guesses ? Object.entries(gradingDrawing.guesses) : [];
+    const isLastLive = liveIdx >= queue.length - 1;
+
+    // Build selector pills so host can grade ANY drawing while players guess the live one
+    const tabsHtml = queue.map((qid, i) => {
+      const d = drawingsObj[qid];
+      const ungradedCount = d && d.guesses ? Object.values(d.guesses).filter(g => !g.graded).length : 0;
+      const isSelected = i === hostGradingIdx;
+      const isLive = state.phase === "draw_guess" && i === liveIdx;
+      return `
+        <button class="btn btn-sm ${isSelected ? "btn-gold" : "btn-ghost"} grade-tab-btn" data-idx="${i}">
+          #${i + 1}${isLive ? " (LIVE)" : ""}${ungradedCount > 0 ? ` • ${ungradedCount} left` : " ✓"}
+        </button>
+      `;
+    }).join("");
+
     panel.innerHTML = `
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
-        <div style="display: flex; gap: 14px; align-items: center;">
-          <img src="${drawing.imageDataUrl}" alt="Drawing" style="width: 90px; height: 90px; object-fit: contain; background: #fff; border-radius: 8px; border: 2px solid var(--tile);" />
-          <div>
-            <span class="tag">Drawing ${idx + 1} of ${queue.length}</span>
-            <h3 style="margin-top: 6px;">Secret Prompt: <span style="color: var(--highlight);">${escapeHtml(drawing.prompt)}</span></h3>
-            <p class="muted">Artist: <strong>${escapeHtml(drawing.artistName)}</strong> (+${artistPts} pts per right guess)</p>
-          </div>
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; border-bottom: 2px solid var(--tile); margin-bottom: 14px;">
+        <div>
+          <span class="tag">${state.phase === "draw_reveal" ? "📣 Grand Reveal Active" : `📺 On Big Screen: Drawing #${liveIdx + 1} of ${queue.length}`}</span>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          ${state.phase === "draw_guess" ? `<button id="revealDrawBtn" class="btn btn-success btn-sm">📣 Reveal Answer</button>` : ""}
-          ${!isLast ? `<button id="nextDrawBtn" class="btn btn-gold btn-sm">Next Drawing →</button>` : `<button id="finishDrawBtn" class="btn btn-gold btn-sm">Finish → Standings</button>`}
+          ${state.phase === "draw_guess" && !isLastLive ? `<button id="nextDrawBtn" class="btn btn-gold btn-sm">Next Drawing on Screen →</button>` : ""}
+          ${state.phase === "draw_guess" ? `<button id="revealAllBtn" class="btn btn-success btn-sm">📣 Grand Reveal All</button>` : ""}
+          <button id="finishDrawBtn" class="btn btn-ghost btn-sm">Finish → Standings</button>
         </div>
       </div>
 
-      <h4 style="color: var(--highlight); margin-bottom: 8px;">Guesses (${guessEntries.length})</h4>
-      ${guessEntries.length === 0 ? `<p class="muted">Waiting for players to guess on their phones...</p>` : guessEntries.map(([uid, g]) => {
-        const pName = (playersObj[uid] && playersObj[uid].name) || "Player";
-        const cls = g.correct ? "graded-full" : g.graded ? "graded-zero" : "";
-        const badge = g.gradeStatus === "auto" ? `<span class="tag tag-success">Auto-Match +${guesserPts}</span>`
-          : g.correct ? `<span class="tag tag-success">Correct +${guesserPts}</span>`
-          : g.graded ? `<span class="tag">0 pts</span>`
-          : `<span class="tag tag-spicy">Needs Review</span>`;
-        return `
-          <div class="review-row ${cls}">
-            <div>
-              <strong>${escapeHtml(pName)}</strong> ${badge}
-              <div style="font-size: 1.15rem; margin-top: 4px;">"${escapeHtml(g.text)}"</div>
-            </div>
-            <div style="display: flex; gap: 6px;">
-              <button class="btn btn-success btn-sm dg-grade" data-uid="${uid}" data-ok="1">✓ Correct</button>
-              <button class="btn btn-ghost btn-sm dg-grade" data-uid="${uid}" data-ok="0">✕ Wrong</button>
-            </div>
+      <div style="margin-bottom: 14px;">
+        <p class="muted" style="margin-bottom: 6px;">Select a drawing to grade (you can grade previous drawings while players guess the live one):</p>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">${tabsHtml}</div>
+      </div>
+
+      ${gradingDrawing ? `
+        <div style="display: flex; gap: 14px; align-items: center; margin-bottom: 12px;">
+          <img src="${gradingDrawing.imageDataUrl}" alt="Drawing" style="width: 84px; height: 84px; object-fit: contain; background: #fff; border-radius: 8px; border: 2px solid var(--tile);" />
+          <div>
+            <h3>#${hostGradingIdx + 1} Prompt: <span style="color: var(--highlight);">${escapeHtml(gradingDrawing.prompt)}</span></h3>
+            <p class="muted">Artist: <strong>${escapeHtml(gradingDrawing.artistName)}</strong> (+${artistPts} pts per right guess)</p>
           </div>
-        `;
-      }).join("")}
+        </div>
+
+        ${guessEntries.length === 0 ? `<p class="muted">No guesses submitted for Drawing #${hostGradingIdx + 1} yet.</p>` : guessEntries.map(([uid, g]) => {
+          const pName = (playersObj[uid] && playersObj[uid].name) || "Player";
+          const cls = g.correct ? "graded-full" : g.graded ? "graded-zero" : "";
+          const badge = g.gradeStatus === "auto" ? `<span class="tag tag-success">Auto-Match +${guesserPts}</span>`
+            : g.correct ? `<span class="tag tag-success">Correct +${guesserPts}</span>`
+            : g.graded ? `<span class="tag">0 pts</span>`
+            : `<span class="tag tag-spicy">Needs Review</span>`;
+          return `
+            <div class="review-row ${cls}">
+              <div>
+                <strong>${escapeHtml(pName)}</strong> ${badge}
+                <div style="font-size: 1.15rem; margin-top: 4px;">"${escapeHtml(g.text)}"</div>
+              </div>
+              <div style="display: flex; gap: 6px;">
+                <button class="btn btn-success btn-sm dg-grade" data-uid="${uid}" data-ok="1">✓ Correct</button>
+                <button class="btn btn-ghost btn-sm dg-grade" data-uid="${uid}" data-ok="0">✕ Wrong</button>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      ` : ""}
     `;
 
-    const revBtn = document.getElementById("revealDrawBtn");
-    if (revBtn) revBtn.onclick = () => update(ref(db, `rooms/${roomCode}/state`), { phase: "draw_reveal", acceptingAnswers: false });
+    panel.querySelectorAll(".grade-tab-btn").forEach(btn => {
+      btn.onclick = () => {
+        hostGradingIdx = Number(btn.dataset.idx);
+        renderDrawHost(panel, roomCode, round, roundId, roomData, h);
+      };
+    });
 
     const nextBtn = document.getElementById("nextDrawBtn");
     if (nextBtn) nextBtn.onclick = () => update(ref(db, `rooms/${roomCode}/state`), {
       phase: "draw_guess",
-      currentDrawIndex: idx + 1,
+      currentDrawIndex: liveIdx + 1,
       acceptingAnswers: true
+    });
+
+    const revBtn = document.getElementById("revealAllBtn");
+    if (revBtn) revBtn.onclick = () => update(ref(db, `rooms/${roomCode}/state`), {
+      phase: "draw_reveal",
+      acceptingAnswers: false
     });
 
     const finBtn = document.getElementById("finishDrawBtn");
     if (finBtn) finBtn.onclick = () => update(ref(db, `rooms/${roomCode}/state`), { phase: "standings" });
 
     panel.querySelectorAll(".dg-grade").forEach(btn => {
-      btn.onclick = () => setGuessCorrect(btn.dataset.uid, btn.dataset.ok === "1", btn.dataset.ok === "1" ? "full" : "zero");
+      btn.onclick = () => setGuessCorrect(gradingItemId, gradingDrawing, btn.dataset.uid, btn.dataset.ok === "1", btn.dataset.ok === "1" ? "full" : "zero");
     });
   }
 }
@@ -207,7 +255,7 @@ export function renderDrawScreen(appEl, round, roundId, val, lastKeyObj, h) {
     return;
   }
 
-  if (state.phase === "draw_guess" || state.phase === "draw_reveal") {
+  if (state.phase === "draw_guess") {
     const queue = state.drawQueue || [];
     const idx = state.currentDrawIndex || 0;
     const itemId = queue[idx];
@@ -215,52 +263,49 @@ export function renderDrawScreen(appEl, round, roundId, val, lastKeyObj, h) {
     if (!drawing) return;
 
     const guessesObj = drawing.guesses || {};
-    const guessEntries = Object.entries(guessesObj);
+    const guessCount = Object.keys(guessesObj).length;
     const totalGuessers = Math.max(0, Object.keys(playersObj).length - 1);
 
-    if (state.phase === "draw_guess") {
-      const key = `dg|${itemId}`;
-      if (key === lastKeyObj.val) {
-        const el = document.getElementById("screenGuessCount");
-        if (el) el.textContent = `${guessEntries.length} / ${totalGuessers}`;
-        return;
-      }
-      lastKeyObj.val = key;
-
-      appEl.innerHTML = `
-        <span class="tag" style="font-size: 1rem; padding: 6px 14px;">🎨 Drawing ${idx + 1} of ${queue.length} — What is this?</span>
-        <div class="drawing-display-box">
-          <img src="${drawing.imageDataUrl}" alt="Player Drawing" />
-        </div>
-        <p class="muted" style="font-size: 1.3rem;">Type your guess on your phone — <strong id="screenGuessCount">${guessEntries.length} / ${totalGuessers}</strong> guessed</p>
-      `;
+    const key = `dg|${itemId}`;
+    if (key === lastKeyObj.val) {
+      const el = document.getElementById("screenGuessCount");
+      if (el) el.textContent = `${guessCount} / ${totalGuessers}`;
       return;
     }
+    lastKeyObj.val = key;
 
-    // REVEAL
-    const key = `dr|${itemId}|${JSON.stringify(guessesObj)}`;
+    appEl.innerHTML = `
+      <span class="tag" style="font-size: 1rem; padding: 6px 14px;">🎨 Drawing ${idx + 1} of ${queue.length} — What is this?</span>
+      <div class="drawing-display-box">
+        <img src="${drawing.imageDataUrl}" alt="Player Drawing" />
+      </div>
+      <p class="muted" style="font-size: 1.3rem;">Type your guess on your phone — <strong id="screenGuessCount">${guessCount} / ${totalGuessers}</strong> guessed</p>
+    `;
+    return;
+  }
+
+  // GRAND REVEAL GALLERY AT THE END
+  if (state.phase === "draw_reveal") {
+    const queue = state.drawQueue || [];
+    const key = `dr_all|${queue.join(",")}|${queue.map(id => Object.values((drawingsObj[id] && drawingsObj[id].guesses) || {}).filter(g => g.correct).length).join(",")}`;
     if (key === lastKeyObj.val) return;
     lastKeyObj.val = key;
 
-    const rightCount = guessEntries.filter(([, g]) => g.correct).length;
-    const artistBonus = rightCount * (round.pointsPerCorrectGuess || 10);
-
+    const artistPts = round.pointsPerCorrectGuess || 10;
     appEl.innerHTML = `
-      <span class="tag" style="font-size: 1rem; padding: 6px 14px;">Artist: ${escapeHtml(drawing.artistName)} (+${artistBonus} pts)</span>
-      <h1 style="font-size: 3rem; color: var(--highlight); margin: 6px 0;">${escapeHtml(drawing.prompt)}</h1>
-      <div class="drawing-display-box" style="max-width: 340px; height: 260px;">
-        <img src="${drawing.imageDataUrl}" alt="Player Drawing" />
-      </div>
-      <div class="reveal-grid">
-        ${guessEntries.length === 0 ? `<p class="muted">No guesses submitted.</p>` : guessEntries.map(([uid, g]) => {
-          const name = (playersObj[uid] && playersObj[uid].name) || "Player";
+      <h1 style="font-size: 3rem; color: var(--highlight); margin-bottom: 6px;">🎨 Grand Gallery Reveal!</h1>
+      <p class="muted" style="font-size: 1.2rem; margin-bottom: 16px;">Here is what everyone was *trying* to draw...</p>
+      <div class="reveal-grid" style="max-width: 1100px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));">
+        ${queue.map((id, i) => {
+          const d = drawingsObj[id];
+          if (!d) return "";
+          const rightCount = Object.values(d.guesses || {}).filter(g => g.correct).length;
           return `
-            <div class="reveal-card ${g.correct ? "correct" : ""}">
-              <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-                <strong>${escapeHtml(name)}</strong>
-                <span class="tag ${g.correct ? "tag-success" : ""}">${g.correct ? `+${round.guesserPoints || 10}` : "0"}</span>
-              </div>
-              <div style="font-size: 1.15rem;">"${escapeHtml(g.text)}"</div>
+            <div class="reveal-card" style="text-align: center; padding: 14px;">
+              <img src="${d.imageDataUrl}" alt="Drawing ${i + 1}" style="width: 100%; height: 210px; object-fit: contain; background: #fff; border-radius: 8px; margin-bottom: 10px;" />
+              <h3 style="color: var(--highlight); font-size: 1.3rem;">${escapeHtml(d.prompt)}</h3>
+              <p class="muted" style="margin-top: 4px;">Artist: <strong>${escapeHtml(d.artistName)}</strong></p>
+              <span class="tag tag-success" style="margin-top: 8px; display: inline-block;">${rightCount} guessed right (+${rightCount * artistPts} pts)</span>
             </div>
           `;
         }).join("")}
@@ -292,9 +337,10 @@ export function renderDrawPlayer(appEl, code, round, roundId, val, currentUser, 
       return;
     }
 
-    // Do not reset canvas if player is actively drawing
     const existingCanvas = document.getElementById("drawCanvas");
     if (existingCanvas && existingCanvas.dataset.itemId === itemId) return;
+
+    const palette = ["#111111", "#FFFFFF", "#C8102E", "#14523C", "#2563EB", "#F2B93B", "#8B4513"];
 
     appEl.innerHTML = `
       <div style="max-width: 440px; width: 100%;" class="card">
@@ -302,9 +348,9 @@ export function renderDrawPlayer(appEl, code, round, roundId, val, currentUser, 
         <h2 style="color: var(--highlight); margin: 8px 0 12px;">${escapeHtml(myPrompt || "Draw something festive!")}</h2>
         <canvas id="drawCanvas" data-item-id="${itemId}" width="500" height="500" class="draw-canvas"></canvas>
         <div class="draw-toolbar">
-          <div style="display: flex; gap: 8px;">
-            ${["#111111", "#C8102E", "#14523C", "#2563EB", "#F2B93B", "#8B4513"].map((c, i) => `
-              <button class="color-swatch ${i === 0 ? "active" : ""}" data-color="${c}" style="background: ${c};"></button>
+          <div style="display: flex; gap: 7px; flex-wrap: wrap;">
+            ${palette.map((c, i) => `
+              <button class="color-swatch ${i === 0 ? "active" : ""}" data-color="${c}" style="background: ${c}; ${c === "#FFFFFF" ? "box-shadow: inset 0 0 0 2px #999;" : ""}"></button>
             `).join("")}
           </div>
           <div style="display: flex; gap: 6px;">
@@ -362,6 +408,7 @@ export function renderDrawPlayer(appEl, code, round, roundId, val, currentUser, 
         document.querySelectorAll(".color-swatch").forEach(b => b.classList.remove("active"));
         sw.classList.add("active");
         ctx.strokeStyle = sw.dataset.color;
+        ctx.lineWidth = sw.dataset.color === "#FFFFFF" ? 16 : 8; // Slightly wider for white/eraser
       };
     });
 
