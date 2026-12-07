@@ -571,3 +571,57 @@ input:focus, select:focus { border-color: var(--highlight); }
   max-height: 100%;
   object-fit: contain;
 }
+/* Scavenger Hunt Countdown */
+.countdown-clock {
+  font-family: var(--font-display);
+  font-size: 5rem;
+  font-weight: 800;
+  color: var(--highlight);
+  background: var(--bg);
+  border: 3px solid var(--tile);
+  border-radius: var(--radius);
+  padding: 16px 36px;
+  display: inline-block;
+  min-width: 240px;
+}
+
+/* Christmas Connections */
+.conn-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.conn-tile {
+  background: var(--bg);
+  color: var(--text);
+  border: 2px solid var(--tile);
+  border-radius: 10px;
+  padding: 14px 4px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  cursor: pointer;
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  word-break: break-word;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+
+.conn-tile.selected {
+  background: var(--highlight);
+  color: var(--text-on-light);
+  border-color: var(--highlight);
+  transform: scale(0.96);
+}
+
+.conn-solved-banner {
+  border-radius: 10px;
+  padding: 10px 14px;
+  text-align: center;
+  animation: popIn 0.25s ease-out;
+}
