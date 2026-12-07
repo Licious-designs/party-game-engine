@@ -2,6 +2,10 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getDatabase, ref, set, get, update, remove, onValue, onDisconnect, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { renderDrawHost, renderDrawScreen, renderDrawPlayer } from "./draw.js";
+import {
+  renderSprintHost, renderSprintScreen, renderSprintPlayer,
+  renderConnectionsHost, renderConnectionsScreen, renderConnectionsPlayer
+} from "./rounds_extra.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDdO9PTNYrkZOebINDilx16YznZbQU-mhw",
@@ -140,9 +144,28 @@ const SAMPLE_CARTRIDGE = {
         answer: "The Grinch"
       }
     },
-    scavenger: { type: "sprint", title: "12 Days Scavenger Hunt 2.0", familySafe: true, sprints: [{ prompt: "Most questionable giftable item in your house", seconds: 60 }] },
-    connections: { type: "connections", title: "Christmas Connections", familySafe: true, groups: [{ name: "Words after Santa", items: ["Claus", "Hat", "Sleigh", "Workshop"], difficulty: 1 }] }
-  }
+    scavenger: {
+      type: "sprint",
+      title: "12 Days Scavenger Hunt 2.0",
+      familySafe: true,
+      sprints: [
+        { prompt: "Bring back the most questionable giftable item in your house!", seconds: 60 },
+        { prompt: "Make a holiday hat using only kitchen or bathroom items!", seconds: 60 }
+      ],
+      votePoints: [30, 20, 10]
+    },
+    connections: {
+      type: "connections",
+      title: "Christmas Connections",
+      familySafe: true,
+      mistakesAllowed: 4,
+      groups: [
+        { name: "Words After 'Santa'", items: ["Claus", "Hat", "Sleigh", "Workshop"], difficulty: 1 },
+        { name: "Reindeer", items: ["Dasher", "Vixen", "Comet", "Cupid"], difficulty: 2 },
+        { name: "Christmas Movie Leads", items: ["Buddy", "Kevin", "Clark", "Scrooge"], difficulty: 3 },
+        { name: "Things Hung on a Tree", items: ["Tinsel", "Garland", "Star", "Ornament"], difficulty: 4 }
+      ]
+    }
 };
 
 // ---------- Helpers ----------
@@ -763,7 +786,9 @@ function renderHost(roomCode) {
     const activePhases = [
       "round_intro", "trivia_question", "trivia_reveal",
       "jeopardy_board", "jeopardy_clue", "jeopardy_final_wager", "jeopardy_final_clue", "jeopardy_final_reveal",
-      "draw_canvas", "draw_guess", "draw_reveal"
+      "draw_canvas", "draw_guess", "draw_reveal",
+      "sprint_timer", "sprint_vote", "sprint_reveal",
+      "connections_play", "connections_reveal"
     ];
     if (!cartridge || !roundId || !cartridge.rounds[roundId] || !activePhases.includes(state.phase)) {
       panel.style.display = "none";
@@ -792,9 +817,20 @@ function renderHost(roomCode) {
       renderJeopardyHost(panel, round, roundId, state);
       return;
     }
-  // DRAW & GUESS
+    // DRAW & GUESS
     if (round.type === "draw") {
       renderDrawHost(panel, roomCode, round, roundId, roomData, { db, ref, set, update, remove, escapeHtml, normalizeAnswer, adjustPlayerScore });
+      return;
+    }
+    // SCAVENGER HUNT (SPRINT)
+    if (round.type === "sprint") {
+      renderSprintHost(panel, roomCode, round, roundId, roomData, { db, ref, update, escapeHtml, adjustPlayerScore });
+      return;
+    }
+
+    // CHRISTMAS CONNECTIONS
+    if (round.type === "connections") {
+      renderConnectionsHost(panel, roomCode, round, roundId, roomData, { db, ref, update, escapeHtml, adjustPlayerScore });
       return;
     }
     // OTHER UNBUILT TYPES
@@ -1344,7 +1380,25 @@ function renderScreen(roomCode) {
       lastRenderKey = keyBox.val;
       return;
     }
+    // 6.6 SCAVENGER HUNT (SPRINT)
+    if (["sprint_timer", "sprint_vote", "sprint_reveal"].includes(state.phase)) {
+      const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
+      if (!round) return;
+      const keyBox = { val: lastRenderKey };
+      renderSprintScreen(appEl, round, state.currentRoundId, val, keyBox, { escapeHtml });
+      lastRenderKey = keyBox.val;
+      return;
+    }
 
+    // 6.7 CHRISTMAS CONNECTIONS
+    if (["connections_play", "connections_reveal"].includes(state.phase)) {
+      const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
+      if (!round) return;
+      const keyBox = { val: lastRenderKey };
+      renderConnectionsScreen(appEl, round, state.currentRoundId, val, keyBox, { escapeHtml });
+      lastRenderKey = keyBox.val;
+      return;
+    }
     // 7. STANDINGS
     if (state.phase === "standings") {
       const key = `st|${players.map(p => `${p.name}:${p.score}`).join(",")}`;
@@ -1603,6 +1657,21 @@ async function joinRoom(code, name) {
       const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
       if (!round) return;
       renderDrawPlayer(appEl, code, round, state.currentRoundId, val, currentUser, me, { db, ref, set, serverTimestamp, escapeHtml });
+      return;
+    }
+    // 3.6 SCAVENGER HUNT (SPRINT)
+    if (["sprint_timer", "sprint_vote"].includes(state.phase)) {
+      const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
+      if (!round) return;
+      renderSprintPlayer(appEl, code, round, state.currentRoundId, val, currentUser, me, { db, ref, set, serverTimestamp, escapeHtml });
+      return;
+    }
+
+    // 3.7 CHRISTMAS CONNECTIONS
+    if (state.phase === "connections_play") {
+      const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
+      if (!round) return;
+      renderConnectionsPlayer(appEl, code, round, state.currentRoundId, val, currentUser, me, { db, ref, set, serverTimestamp, escapeHtml });
       return;
     }
     // 4. TRIVIA QUESTION INPUT
