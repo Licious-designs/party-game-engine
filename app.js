@@ -21,16 +21,54 @@ let currentUser = null;
 let activeUnsubscribers = [];
 let confettiAnimId = null;
 
-// Built-in Sample Cartridge for Milestone 2 & 3 testing
+// Built-in Sample Cartridge with playable Trivia, Zoomed Stills, Music, and Obfuscated Media
 const SAMPLE_CARTRIDGE = {
   title: "The Christmas Spectacle 2026",
   defaultMode: "friends",
   playlist: ["trivia", "stills", "music", "obfuscated", "draw", "jeopardy", "scavenger", "connections"],
   rounds: {
-    trivia: { type: "trivia", title: "Christmas Trivia", familySafe: true, items: [{ id: "t1", prompt: "Which reindeer has a red nose?", answers: ["Rudolph"], points: 10 }] },
-    stills: { type: "trivia", title: "Zoomed-In Movie Stills", familySafe: true, items: [{ id: "s1", prompt: "Name this holiday movie!", answers: ["Home Alone"], points: 20 }] },
-    music: { type: "trivia", title: "Name That Tune (Spotify)", familySafe: true, items: [{ id: "m1", hostNote: "Play Last Christmas", answers: ["Last Christmas"], points: 10 }] },
-    obfuscated: { type: "trivia", title: "Obfuscated Media (Spicy)", familySafe: false, items: [{ id: "o1", prompt: "Rap Remix Mashup #1", answers: ["Rockin Around the Christmas Tree"], points: 20 }] },
+    trivia: {
+      type: "trivia",
+      title: "Christmas Trivia",
+      familySafe: true,
+      items: [
+        { id: "t1", prompt: "In what modern-day country was Saint Nicholas born?", answers: ["Turkey"], aliases: ["Turkiye"], points: 10, familySafe: true },
+        { id: "t2", prompt: "How many total gifts are given in 'The Twelve Days of Christmas'?", answers: ["364"], aliases: ["three hundred sixty four", "364 gifts"], points: 20, familySafe: true }
+      ]
+    },
+    stills: {
+      type: "trivia",
+      title: "Zoomed-In Movie Stills",
+      familySafe: true,
+      items: [
+        {
+          id: "s1",
+          prompt: "Name this holiday scene!",
+          image: "https://images.unsplash.com/photo-1543589077-47d81606c1bf?auto=format&fit=crop&w=1000&q=80",
+          zoomLevels: [4, 2, 1],
+          pointsByLevel: [30, 20, 10],
+          answers: ["Christmas Tree"],
+          aliases: ["Tree", "Xmas Tree"],
+          familySafe: true
+        }
+      ]
+    },
+    music: {
+      type: "trivia",
+      title: "Name That Tune (Spotify)",
+      familySafe: true,
+      items: [
+        { id: "m1", prompt: "🎧 Listen closely! Name the Christmas song.", hostNote: "Spotify: 'Last Christmas' by Wham! — play first 3 seconds", answers: ["Last Christmas"], aliases: ["Wham Last Christmas"], points: 10, familySafe: true }
+      ]
+    },
+    obfuscated: {
+      type: "trivia",
+      title: "Obfuscated Media (Spicy)",
+      familySafe: false,
+      items: [
+        { id: "o1", prompt: "Translate this fancy lyric: 'Infant, the exterior atmospheric conditions are frigid.'", answers: ["Baby It's Cold Outside"], aliases: ["Baby Its Cold Outside"], points: 20, familySafe: true }
+      ]
+    },
     draw: { type: "draw", title: "Draw & Guess", familySafe: true, prompts: ["Santa stuck in a chimney", "Angry Gingerbread Man"] },
     jeopardy: { type: "jeopardy", title: "Christmas Jeopardy", familySafe: true, columns: [{ category: "Movies", clues: [{ value: 100, clue: "Buddy's favorite food group", answer: "Candy" }] }] },
     scavenger: { type: "sprint", title: "12 Days Scavenger Hunt 2.0", familySafe: true, sprints: [{ prompt: "Most questionable giftable item in your house", seconds: 60 }] },
@@ -66,6 +104,35 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 }
 
+function normalizeAnswer(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[^\w\s]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^(the|a|an)\s+/, "");
+}
+
+function isExactMatch(submittedText, item) {
+  const norm = normalizeAnswer(submittedText);
+  if (!norm) return false;
+  const accepted = [...(item.answers || []), ...(item.aliases || [])].map(normalizeAnswer);
+  return accepted.includes(norm);
+}
+
+function getVisibleItems(round, mode) {
+  const items = round && Array.isArray(round.items) ? round.items : [];
+  if (mode === "family") return items.filter(it => it.familySafe !== false);
+  return items;
+}
+
+function getItemPoints(item, zoomIndex = 0) {
+  if (Array.isArray(item.pointsByLevel) && item.pointsByLevel.length > 0) {
+    return item.pointsByLevel[Math.min(zoomIndex, item.pointsByLevel.length - 1)];
+  }
+  return item.points || 10;
+}
+
 function applyThemeCss(cssText) {
   const styleTag = document.getElementById("dynamic-theme");
   styleTag.textContent = cssText || "";
@@ -75,7 +142,6 @@ function applyThemeCss(cssText) {
   }
 }
 
-// ---------- Cartridge Validator ----------
 function validateCartridge(data) {
   const errors = [];
   if (!data || typeof data !== "object") return ["File is not a valid JSON object."];
@@ -91,12 +157,22 @@ function validateCartridge(data) {
   return errors;
 }
 
-// ---------- Central Scoring ----------
 async function adjustPlayerScore(roomCode, uid, delta) {
+  if (!delta) return;
   const scoreRef = ref(db, `rooms/${roomCode}/players/${uid}/score`);
   const snap = await get(scoreRef);
   const current = snap.exists() ? Number(snap.val()) : 0;
   await set(scoreRef, current + delta);
+}
+
+async function gradeAnswer(roomCode, roundId, itemId, uid, newPoints, statusLabel) {
+  const ansRef = ref(db, `rooms/${roomCode}/answers/${roundId}/${itemId}/${uid}`);
+  const snap = await get(ansRef);
+  if (!snap.exists()) return;
+  const prevAwarded = Number(snap.val().awarded || 0);
+  const diff = newPoints - prevAwarded;
+  await update(ansRef, { graded: true, awarded: newPoints, gradeStatus: statusLabel });
+  if (diff !== 0) await adjustPlayerScore(roomCode, uid, diff);
 }
 
 // ---------- Confetti ----------
@@ -235,8 +311,10 @@ function renderHost(roomCode) {
       </div>
     </div>
 
+    <!-- Active Round Control Panel (appears when a round is launched) -->
+    <div id="activeRoundPanel" class="card" style="margin-top: 16px; display: none; border: 2px solid var(--highlight);"></div>
+
     <div class="host-grid">
-      <!-- Left Column: Cartridge & Playlist -->
       <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;">
           <h3>📼 Round Playlist</h3>
@@ -253,7 +331,6 @@ function renderHost(roomCode) {
         </div>
       </div>
 
-      <!-- Right Column: Players & Theme -->
       <div style="display: flex; flex-direction: column; gap: 20px;">
         <div class="card">
           <h3 style="margin-bottom: 12px;">👥 Players & Scores (<span id="playerCount">0</span>)</h3>
@@ -274,8 +351,7 @@ function renderHost(roomCode) {
     </div>
   `;
 
-  // Room state cache for host UI
-  let roomData = { meta: {}, state: {}, cartridge: null, playlist: [], skipped: {} };
+  let roomData = {};
 
   async function saveCartridge(data) {
     const errors = validateCartridge(data);
@@ -302,9 +378,8 @@ function renderHost(roomCode) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
-      try {
-        saveCartridge(JSON.parse(ev.target.result));
-      } catch (err) {
+      try { saveCartridge(JSON.parse(ev.target.result)); }
+      catch (err) {
         const errEl = document.getElementById("cartridgeError");
         errEl.textContent = `Invalid JSON file: ${err.message}`;
         errEl.style.display = "block";
@@ -342,6 +417,148 @@ function renderHost(roomCode) {
     document.getElementById("themeStatus").textContent = "Reset to default Christmas theme.";
   };
 
+  function renderActiveRoundHost() {
+    const panel = document.getElementById("activeRoundPanel");
+    const state = roomData.state || {};
+    const cartridge = roomData.cartridge;
+    const roundId = state.currentRoundId;
+    if (!cartridge || !roundId || !cartridge.rounds[roundId] || !["round_intro", "trivia_question", "trivia_reveal"].includes(state.phase)) {
+      panel.style.display = "none";
+      return;
+    }
+
+    const round = cartridge.rounds[roundId];
+    const mode = (roomData.meta && roomData.meta.mode) || "friends";
+    panel.style.display = "block";
+
+    if (round.type !== "trivia") {
+      panel.innerHTML = `
+        <h3 style="color: var(--highlight);">Active Round: ${escapeHtml(round.title)} (${escapeHtml(round.type)})</h3>
+        <p class="muted" style="margin-top: 8px;">Round title card is live on the Big Screen. Engine for "${escapeHtml(round.type)}" is coming in the next milestone!</p>
+      `;
+      return;
+    }
+
+    const items = getVisibleItems(round, mode);
+    if (state.phase === "round_intro") {
+      panel.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+          <div>
+            <h3 style="color: var(--highlight);">🎬 ${escapeHtml(round.title)}</h3>
+            <p class="muted">${items.length} question(s) ready in ${mode} mode.</p>
+          </div>
+          <button id="startFirstQBtn" class="btn btn-success" ${items.length === 0 ? "disabled" : ""}>Start Question 1 ▶</button>
+        </div>
+      `;
+      if (items.length > 0) {
+        document.getElementById("startFirstQBtn").onclick = () => {
+          update(ref(db, `rooms/${roomCode}/state`), {
+            phase: "trivia_question",
+            currentItemIndex: 0,
+            currentItemId: items[0].id,
+            zoomIndex: 0,
+            acceptingAnswers: true
+          });
+        };
+      }
+      return;
+    }
+
+    const idx = state.currentItemIndex || 0;
+    const item = items[idx];
+    if (!item) return;
+
+    const zoomIdx = state.zoomIndex || 0;
+    const maxZoomIdx = Array.isArray(item.zoomLevels) ? item.zoomLevels.length - 1 : 0;
+    const currentPts = getItemPoints(item, zoomIdx);
+    const playersObj = roomData.players || {};
+    const itemAnswers = (roomData.answers && roomData.answers[roundId] && roomData.answers[roundId][item.id]) || {};
+    const answerEntries = Object.entries(itemAnswers);
+
+    // Auto-grade any exact matches that haven't been graded yet
+    answerEntries.forEach(([uid, ans]) => {
+      if (!ans.graded && isExactMatch(ans.text, item)) {
+        const ptsForSubmission = getItemPoints(item, ans.zoomLevel || 0);
+        gradeAnswer(roomCode, roundId, item.id, uid, ptsForSubmission, "auto");
+      }
+    });
+
+    const isLast = idx >= items.length - 1;
+    panel.innerHTML = `
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
+        <div>
+          <span class="tag">${escapeHtml(round.title)} • Q${idx + 1} of ${items.length}</span>
+          <span class="tag" style="margin-left: 6px;">${currentPts} pts</span>
+          <h3 style="margin-top: 8px;">${escapeHtml(item.prompt || "Look at the Big Screen")}</h3>
+          <p class="muted" style="margin-top: 4px;"><strong>Expected Answer:</strong> ${escapeHtml((item.answers || []).join(" / "))}</p>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          ${maxZoomIdx > 0 && zoomIdx < maxZoomIdx ? `<button id="zoomOutBtn" class="btn btn-gold btn-sm">🔍 Zoom Out (${getItemPoints(item, zoomIdx + 1)} pts)</button>` : ""}
+          ${state.acceptingAnswers ? `<button id="lockAnswersBtn" class="btn btn-sm">🔒 Lock Answers</button>` : `<span class="tag tag-spicy">Locked</span>`}
+          ${state.phase !== "trivia_reveal" ? `<button id="revealAnswerBtn" class="btn btn-success btn-sm">📣 Reveal on Screen</button>` : ""}
+          ${!isLast ? `<button id="nextQBtn" class="btn btn-gold btn-sm">Next Question →</button>` : `<button id="finishRoundBtn" class="btn btn-gold btn-sm">Finish → Standings</button>`}
+        </div>
+      </div>
+
+      ${item.hostNote ? `<div class="host-note-box"><strong>🎧 Host Cue (Private):</strong> ${escapeHtml(item.hostNote)}</div>` : ""}
+
+      <div style="margin-top: 14px;">
+        <h4 style="margin-bottom: 10px; color: var(--highlight);">Incoming Answers (${answerEntries.length} / ${Object.keys(playersObj).length})</h4>
+        ${answerEntries.length === 0 ? `<p class="muted">Waiting for players to submit on their phones...</p>` : answerEntries.map(([uid, ans]) => {
+          const pName = (playersObj[uid] && playersObj[uid].name) || "Player";
+          const maxPts = getItemPoints(item, ans.zoomLevel || 0);
+          const halfPts = Math.round(maxPts / 2);
+          const statusClass = ans.gradeStatus === "auto" || ans.gradeStatus === "full" ? "graded-full" : ans.gradeStatus === "half" ? "graded-half" : ans.gradeStatus === "zero" ? "graded-zero" : "";
+          const badge = ans.gradeStatus === "auto" ? `<span class="tag tag-success">Auto-Match +${ans.awarded}</span>`
+            : ans.graded ? `<span class="tag">${ans.awarded > 0 ? `+${ans.awarded} pts` : "0 pts"}</span>`
+            : `<span class="tag tag-spicy">Needs Review</span>`;
+
+          return `
+            <div class="review-row ${statusClass}">
+              <div>
+                <strong>${escapeHtml(pName)}</strong> ${badge}
+                <div style="font-size: 1.15rem; margin-top: 4px;">"${escapeHtml(ans.text)}"</div>
+              </div>
+              <div style="display: flex; gap: 6px;">
+                <button class="btn btn-success btn-sm grade-btn" data-uid="${uid}" data-pts="${maxPts}" data-status="full">✓ Full (${maxPts})</button>
+                <button class="btn btn-gold btn-sm grade-btn" data-uid="${uid}" data-pts="${halfPts}" data-status="half">½ Half (${halfPts})</button>
+                <button class="btn btn-ghost btn-sm grade-btn" data-uid="${uid}" data-pts="0" data-status="zero">✕ Zero</button>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+
+    const zoomBtn = document.getElementById("zoomOutBtn");
+    if (zoomBtn) zoomBtn.onclick = () => update(ref(db, `rooms/${roomCode}/state`), { zoomIndex: zoomIdx + 1 });
+
+    const lockBtn = document.getElementById("lockAnswersBtn");
+    if (lockBtn) lockBtn.onclick = () => update(ref(db, `rooms/${roomCode}/state`), { acceptingAnswers: false });
+
+    const revealBtn = document.getElementById("revealAnswerBtn");
+    if (revealBtn) revealBtn.onclick = () => update(ref(db, `rooms/${roomCode}/state`), { phase: "trivia_reveal", acceptingAnswers: false, zoomIndex: maxZoomIdx });
+
+    const nextQBtn = document.getElementById("nextQBtn");
+    if (nextQBtn) nextQBtn.onclick = () => {
+      const nextItem = items[idx + 1];
+      update(ref(db, `rooms/${roomCode}/state`), {
+        phase: "trivia_question",
+        currentItemIndex: idx + 1,
+        currentItemId: nextItem.id,
+        zoomIndex: 0,
+        acceptingAnswers: true
+      });
+    };
+
+    const finishBtn = document.getElementById("finishRoundBtn");
+    if (finishBtn) finishBtn.onclick = () => update(ref(db, `rooms/${roomCode}/state`), { phase: "standings" });
+
+    panel.querySelectorAll(".grade-btn").forEach(btn => {
+      btn.onclick = () => gradeAnswer(roomCode, roundId, item.id, btn.dataset.uid, Number(btn.dataset.pts), btn.dataset.status);
+    });
+  }
+
   function renderPlaylist() {
     const container = document.getElementById("playlistContainer");
     const { cartridge, playlist, meta, state } = roomData;
@@ -350,7 +567,7 @@ function renderHost(roomCode) {
       return;
     }
 
-    const mode = meta.mode || "friends";
+    const mode = (meta && meta.mode) || "friends";
     const skipped = (state && state.skippedRounds) || {};
 
     container.innerHTML = playlist.map((roundId, idx) => {
@@ -358,7 +575,7 @@ function renderHost(roomCode) {
       if (!r) return "";
       const isFamilyHidden = mode === "family" && r.familySafe === false;
       const isSkipped = !!skipped[roundId] || isFamilyHidden;
-      const isActive = state.phase === "round_intro" && state.currentRoundId === roundId;
+      const isActive = state && state.currentRoundId === roundId && state.phase !== "lobby";
 
       return `
         <div class="playlist-item ${isActive ? "active" : ""} ${isSkipped ? "skipped" : ""}">
@@ -398,41 +615,28 @@ function renderHost(roomCode) {
     });
 
     container.querySelectorAll(".toggle-skip").forEach(btn => {
-      btn.onclick = () => {
-        const id = btn.dataset.id;
-        set(ref(db, `rooms/${roomCode}/state/skippedRounds/${id}`), !skipped[id]);
-      };
+      btn.onclick = () => set(ref(db, `rooms/${roomCode}/state/skippedRounds/${btn.dataset.id}`), !skipped[btn.dataset.id]);
     });
 
     container.querySelectorAll(".launch-round").forEach(btn => {
-      btn.onclick = () => {
-        update(ref(db, `rooms/${roomCode}/state`), {
-          phase: "round_intro",
-          currentRoundId: btn.dataset.id
-        });
-      };
+      btn.onclick = () => update(ref(db, `rooms/${roomCode}/state`), { phase: "round_intro", currentRoundId: btn.dataset.id });
     });
   }
 
-  // Subscribe to whole room for Host
   const unsubRoom = onValue(ref(db, `rooms/${roomCode}`), (snap) => {
-    const val = snap.val() || {};
-    roomData.meta = val.meta || {};
-    roomData.state = val.state || {};
-    roomData.cartridge = val.cartridge || null;
-    roomData.playlist = val.playlist || [];
+    roomData = snap.val() || {};
+    const meta = roomData.meta || {};
+    if (meta.themeCss !== undefined) applyThemeCss(meta.themeCss);
+    document.getElementById("hostTitle").textContent = meta.cartridgeTitle || `Room ${roomCode}`;
 
-    if (roomData.meta.themeCss !== undefined) applyThemeCss(roomData.meta.themeCss);
-    document.getElementById("hostTitle").textContent = roomData.meta.cartridgeTitle || `Room ${roomCode}`;
-
-    const mode = roomData.meta.mode || "friends";
+    const mode = meta.mode || "friends";
     document.getElementById("modeFriendsBtn").classList.toggle("active", mode === "friends");
     document.getElementById("modeFamilyBtn").classList.toggle("active", mode === "family");
 
+    renderActiveRoundHost();
     renderPlaylist();
 
-    // Render players with +/- score controls
-    const playersObj = val.players || {};
+    const playersObj = roomData.players || {};
     const entries = Object.entries(playersObj).sort((a, b) => (b[1].score || 0) - (a[1].score || 0));
     document.getElementById("playerCount").textContent = entries.length;
     const listEl = document.getElementById("hostPlayerList");
@@ -489,14 +693,14 @@ function renderScreen(roomCode) {
     const val = snap.val() || {};
     const meta = val.meta || {};
     const state = val.state || { phase: "lobby" };
-    const players = Object.values(val.players || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
+    const playersObj = val.players || {};
+    const players = Object.values(playersObj).sort((a, b) => (b.score || 0) - (a.score || 0));
 
     if (meta.themeCss !== undefined) applyThemeCss(meta.themeCss);
     if (state.phase !== "podium") stopConfetti();
 
     appEl.className = "container center-stack";
 
-    // 1. LOBBY
     if (state.phase === "lobby") {
       appEl.innerHTML = `
         <h1 style="font-size: 3rem; color: var(--highlight);">${escapeHtml(meta.cartridgeTitle || "Party Game Engine")}</h1>
@@ -521,7 +725,6 @@ function renderScreen(roomCode) {
       return;
     }
 
-    // 2. ROUND TITLE CARD
     if (state.phase === "round_intro") {
       const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
       const roundIdx = (val.playlist || []).indexOf(state.currentRoundId) + 1;
@@ -537,7 +740,61 @@ function renderScreen(roomCode) {
       return;
     }
 
-    // 3. ANIMATED STANDINGS
+    if (state.phase === "trivia_question" || state.phase === "trivia_reveal") {
+      const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
+      const items = getVisibleItems(round, meta.mode || "friends");
+      const idx = state.currentItemIndex || 0;
+      const item = items[idx];
+      if (!item) return;
+
+      const zoomIdx = state.zoomIndex || 0;
+      const zoomScale = Array.isArray(item.zoomLevels) ? item.zoomLevels[Math.min(zoomIdx, item.zoomLevels.length - 1)] : 1;
+      const pts = getItemPoints(item, zoomIdx);
+      const itemAnswers = (val.answers && val.answers[state.currentRoundId] && val.answers[state.currentRoundId][item.id]) || {};
+      const answeredCount = Object.keys(itemAnswers).length;
+
+      if (state.phase === "trivia_question") {
+        appEl.innerHTML = `
+          <div class="round-banner" style="max-width: 920px; padding: 36px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+              <span class="tag" style="font-size: 0.95rem;">${escapeHtml(round.title)} • Q${idx + 1}/${items.length}</span>
+              <span class="tag" style="font-size: 0.95rem; background: var(--highlight); color: var(--text-on-light);">Worth ${pts} pts</span>
+            </div>
+            <h1 style="font-size: 2.5rem; margin-bottom: 12px;">${escapeHtml(item.prompt || "")}</h1>
+            ${item.image ? `<div class="zoom-frame"><img class="zoom-img" src="${escapeHtml(item.image)}" style="transform: scale(${zoomScale});" /></div>` : ""}
+            <p class="muted" style="font-size: 1.2rem; margin-top: 18px;">
+              ${state.acceptingAnswers ? `📱 Submit on your phone — <strong>${answeredCount} / ${players.length}</strong> answered` : `🔒 Answers Locked! Grading...`}
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      // TRIVIA REVEAL
+      const answerList = Object.entries(itemAnswers);
+      appEl.innerHTML = `
+        <span class="tag" style="font-size: 1rem; padding: 6px 14px;">Correct Answer</span>
+        <h1 style="font-size: 3.2rem; color: var(--highlight); margin: 8px 0;">${escapeHtml((item.answers || [])[0] || "")}</h1>
+        ${item.image ? `<div class="zoom-frame" style="height: 220px; max-width: 420px;"><img class="zoom-img" src="${escapeHtml(item.image)}" style="transform: scale(1);" /></div>` : ""}
+        <div class="reveal-grid">
+          ${answerList.length === 0 ? `<p class="muted">No answers submitted.</p>` : answerList.map(([uid, ans]) => {
+            const name = (playersObj[uid] && playersObj[uid].name) || "Player";
+            const cls = ans.awarded >= getItemPoints(item, ans.zoomLevel || 0) && ans.awarded > 0 ? "correct" : ans.awarded > 0 ? "partial" : "";
+            return `
+              <div class="reveal-card ${cls}">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                  <strong>${escapeHtml(name)}</strong>
+                  <span class="tag ${ans.awarded > 0 ? "tag-success" : ""}">${ans.awarded > 0 ? `+${ans.awarded}` : "0"}</span>
+                </div>
+                <div style="font-size: 1.15rem;">"${escapeHtml(ans.text)}"</div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+      return;
+    }
+
     if (state.phase === "standings") {
       appEl.innerHTML = `
         <h1 style="font-size: 3rem; color: var(--highlight); margin-bottom: 10px;">📊 Live Standings</h1>
@@ -553,7 +810,6 @@ function renderScreen(roomCode) {
       return;
     }
 
-    // 4. WINNER PODIUM + CONFETTI
     if (state.phase === "podium") {
       const p1 = players[0] || { name: "—", score: 0 };
       const p2 = players[1] || { name: "—", score: 0 };
@@ -646,45 +902,101 @@ async function joinRoom(code, name) {
   await set(playerRef, { name, score: currentScore, joinedAt: serverTimestamp(), connected: true });
   onDisconnect(ref(db, `rooms/${code}/players/${currentUser.uid}/connected`)).set(false);
 
-  appEl.className = "container center-stack";
-  appEl.innerHTML = `
-    <div style="max-width: 420px; width: 100%;" class="card">
-      <p class="muted">Room ${code}</p>
-      <h1 style="color: var(--highlight); margin: 8px 0;">${escapeHtml(name)}</h1>
-      <p id="playerStatus" class="muted" style="margin-bottom: 20px;">Watch the Big Screen — waiting for the host...</p>
-      <div class="code-badge" style="font-size: 1.8rem; letter-spacing: 0.05em;">
-        Score: <span id="myScore">${currentScore}</span>
+  const unsubRoom = onValue(ref(db, `rooms/${code}`), (snap) => {
+    const val = snap.val() || {};
+    const meta = val.meta || {};
+    const state = val.state || { phase: "lobby" };
+    const me = (val.players && val.players[currentUser.uid]) || { name, score: currentScore };
+
+    if (meta.themeCss !== undefined) applyThemeCss(meta.themeCss);
+
+    appEl.className = "container center-stack";
+
+    // Active Trivia Question input
+    if (state.phase === "trivia_question") {
+      const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
+      const items = getVisibleItems(round, meta.mode || "friends");
+      const item = items[state.currentItemIndex || 0];
+      if (!item) return;
+
+      const myAns = val.answers && val.answers[state.currentRoundId] && val.answers[state.currentRoundId][item.id] && val.answers[state.currentRoundId][item.id][currentUser.uid];
+      const pts = getItemPoints(item, state.zoomIndex || 0);
+
+      // Avoid wiping the player's typing if they are mid-sentence
+      const existingInput = document.getElementById("triviaAnswerInput");
+      if (existingInput && !myAns && state.acceptingAnswers && existingInput.dataset.itemId === item.id) {
+        document.getElementById("playerPtsBadge").textContent = `Worth ${pts} pts`;
+        return;
+      }
+
+      appEl.innerHTML = `
+        <div style="max-width: 440px; width: 100%;" class="card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <span class="tag">${escapeHtml(round.title)}</span>
+            <span id="playerPtsBadge" class="tag" style="background: var(--highlight); color: var(--text-on-light);">Worth ${pts} pts</span>
+          </div>
+          <h2 style="margin-bottom: 16px;">${escapeHtml(item.prompt || "Look at the Big Screen!")}</h2>
+          ${myAns ? `
+            <div style="background: var(--bg); padding: 16px; border-radius: var(--radius); border: 2px solid var(--success);">
+              <p class="muted">Answer locked in:</p>
+              <h3 style="color: var(--highlight); margin-top: 6px;">"${escapeHtml(myAns.text)}"</h3>
+            </div>
+          ` : !state.acceptingAnswers ? `
+            <p class="muted">🔒 Time's up! Answers are locked.</p>
+          ` : `
+            <input type="text" id="triviaAnswerInput" data-item-id="${item.id}" placeholder="Type your answer..." autocomplete="off" style="margin-bottom: 14px;" />
+            <button id="submitTriviaBtn" class="btn btn-gold" style="width: 100%;">Submit Answer</button>
+          `}
+          <p class="muted" style="margin-top: 18px;">Score: <strong style="color: var(--highlight);">${me.score || 0}</strong></p>
+        </div>
+      `;
+
+      const submitBtn = document.getElementById("submitTriviaBtn");
+      if (submitBtn) {
+        submitBtn.onclick = async () => {
+          const text = document.getElementById("triviaAnswerInput").value.trim();
+          if (!text) return;
+          submitBtn.disabled = true;
+          await set(ref(db, `rooms/${code}/answers/${state.currentRoundId}/${item.id}/${currentUser.uid}`), {
+            text,
+            submittedAt: serverTimestamp(),
+            zoomLevel: state.zoomIndex || 0,
+            graded: false,
+            awarded: 0
+          });
+        };
+      }
+      return;
+    }
+
+    // Default / Waiting / Standings / Podium view
+    let statusMsg = "Watch the Big Screen — waiting for the host...";
+    if (state.phase === "standings") statusMsg = "📊 Check the Big Screen for live standings!";
+    else if (state.phase === "podium") statusMsg = "🏆 Game over! Check the Final Podium!";
+    else if (state.phase === "round_intro") statusMsg = "🎬 Get ready for the next round!";
+    else if (state.phase === "trivia_reveal") statusMsg = "📣 Check the Big Screen for the answer reveal!";
+
+    appEl.innerHTML = `
+      <div style="max-width: 420px; width: 100%;" class="card">
+        <p class="muted">Room ${code}</p>
+        <h1 style="color: var(--highlight); margin: 8px 0;">${escapeHtml(me.name)}</h1>
+        <p class="muted" style="margin-bottom: 20px;">${statusMsg}</p>
+        <div class="code-badge" style="font-size: 1.8rem; letter-spacing: 0.05em;">
+          Score: ${me.score || 0}
+        </div>
+        <div style="margin-top: 24px;">
+          <button id="leaveBtn" class="btn btn-ghost btn-sm">Switch Name / Room</button>
+        </div>
       </div>
-      <div style="margin-top: 24px;">
-        <button id="leaveBtn" class="btn btn-ghost btn-sm">Switch Name / Room</button>
-      </div>
-    </div>
-  `;
+    `;
 
-  document.getElementById("leaveBtn").onclick = () => {
-    localStorage.removeItem("pge_player_room");
-    window.location.hash = "#/play";
-  };
-
-  const unsubMeta = onValue(ref(db, `rooms/${code}/meta`), (snap) => {
-    const meta = snap.val();
-    if (meta && meta.themeCss !== undefined) applyThemeCss(meta.themeCss);
+    document.getElementById("leaveBtn").onclick = () => {
+      localStorage.removeItem("pge_player_room");
+      window.location.hash = "#/play";
+    };
   });
 
-  const unsubMe = onValue(playerRef, (snap) => {
-    if (snap.exists()) document.getElementById("myScore").textContent = snap.val().score || 0;
-  });
-
-  const unsubState = onValue(ref(db, `rooms/${code}/state`), (snap) => {
-    const st = snap.val() || {};
-    const statusEl = document.getElementById("playerStatus");
-    if (st.phase === "standings") statusEl.textContent = "📊 Check the Big Screen for live standings!";
-    else if (st.phase === "podium") statusEl.textContent = "🏆 Game over! Check the Final Podium!";
-    else if (st.phase === "round_intro") statusEl.textContent = "🎬 Get ready for the next round!";
-    else statusEl.textContent = "Watch the Big Screen — waiting for the host...";
-  });
-
-  activeUnsubscribers.push(unsubMeta, unsubMe, unsubState);
+  activeUnsubscribers.push(unsubRoom);
 }
 
 // ---------- Router & Auth Boot ----------
