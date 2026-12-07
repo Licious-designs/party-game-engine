@@ -559,7 +559,7 @@ function renderHost(roomCode) {
 
       const finalBtn = document.getElementById("startFinalJBtn");
       if (finalBtn) finalBtn.onclick = async () => {
-        await remove(ref(db, `rooms/${roomCode}/answers/${roundId}/final`));
+        try { await remove(ref(db, `rooms/${roomCode}/answers/${roundId}/final`)); } catch (e) { console.warn(e); }
         await update(ref(db, `rooms/${roomCode}/state`), { phase: "jeopardy_final_wager", acceptingAnswers: true });
       };
       return;
@@ -1065,8 +1065,22 @@ function renderScreen(roomCode) {
 
     // 1. LOBBY
     if (state.phase === "lobby") {
-      const key = `lobby|${meta.cartridgeTitle}|${players.map(p => `${p.name}:${p.connected}`).join(",")}`;
-      if (key === lastRenderKey) return;
+      const lobbyHtml = players.length === 0
+        ? `<span class="muted">Waiting for players to scan in...</span>`
+        : players.map(p => `
+            <div class="player-chip" style="font-size: 1.3rem; padding: 12px 22px;">
+              <span class="dot" style="opacity: ${p.connected ? 1 : 0.3}"></span>${escapeHtml(p.name)}
+            </div>
+          `).join("");
+
+      const key = `lobby|${meta.cartridgeTitle}`;
+      if (key === lastRenderKey) {
+        const countEl = document.getElementById("screenLobbyCount");
+        const listEl = document.getElementById("screenLobbyPlayers");
+        if (countEl) countEl.textContent = players.length;
+        if (listEl) listEl.innerHTML = lobbyHtml;
+        return;
+      }
       lastRenderKey = key;
 
       appEl.innerHTML = `
@@ -1079,14 +1093,8 @@ function renderScreen(roomCode) {
           </div>
         </div>
         <div class="card" style="max-width: 820px;">
-          <h3 style="margin-bottom: 8px; color: var(--highlight);">Players in Lobby (${players.length})</h3>
-          <div class="player-grid">
-            ${players.length === 0 ? `<span class="muted">Waiting for players to scan in...</span>` : players.map(p => `
-              <div class="player-chip" style="font-size: 1.3rem; padding: 12px 22px;">
-                <span class="dot" style="opacity: ${p.connected ? 1 : 0.3}"></span>${escapeHtml(p.name)}
-              </div>
-            `).join("")}
-          </div>
+          <h3 style="margin-bottom: 8px; color: var(--highlight);">Players in Lobby (<span id="screenLobbyCount">${players.length}</span>)</h3>
+          <div id="screenLobbyPlayers" class="player-grid">${lobbyHtml}</div>
         </div>
       `;
       return;
