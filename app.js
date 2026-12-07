@@ -26,7 +26,7 @@ let currentUser = null;
 let activeUnsubscribers = [];
 let confettiAnimId = null;
 
-// Built-in Sample Cartridge with 2+ items per round + 5x4 (20-cell) Jeopardy
+// Built-in Sample Cartridge with all 8 Christmas rounds
 const SAMPLE_CARTRIDGE = {
   title: "The Christmas Spectacle 2026",
   defaultMode: "friends",
@@ -86,7 +86,17 @@ const SAMPLE_CARTRIDGE = {
         { id: "o2", prompt: "Badly Explained Plot: 'A man accidentally kills a senior citizen, steals his clothes, and is legally forced into his job.'", answers: ["The Santa Clause"], aliases: ["Santa Clause"], points: 20, familySafe: true }
       ]
     },
-    draw: { type: "draw", title: "Draw & Guess", familySafe: true, prompts: ["Santa stuck in a chimney", "Angry Gingerbread Man"] },
+    draw: {
+      type: "draw",
+      title: "Draw & Guess",
+      familySafe: true,
+      prompts: [
+        "Santa stuck in a chimney", "Angry Gingerbread Man", "Rudolph with a cold",
+        "Elf on a Shelf", "Snowman melting", "Ugly Christmas Sweater",
+        "Reindeer on strike", "Grinch stealing a tree", "Fruitcake", "Krampus",
+        "Nutcracker", "Mistletoe"
+      ]
+    },
     jeopardy: {
       type: "jeopardy",
       title: "Christmas Jeopardy",
@@ -166,6 +176,7 @@ const SAMPLE_CARTRIDGE = {
         { name: "Things Hung on a Tree", items: ["Tinsel", "Garland", "Star", "Ornament"], difficulty: 4 }
       ]
     }
+  }
 };
 
 // ---------- Helpers ----------
@@ -517,7 +528,6 @@ function renderHost(roomCode) {
     const usedTiles = state.usedTiles || {};
     const playersObj = roomData.players || {};
 
-    // 1. JEOPARDY BOARD
     if (state.phase === "jeopardy_board") {
       let cellsHtml = cols.map(c => `<div class="jeopardy-cat">${escapeHtml(c.category)}</div>`).join("");
       for (let r = 0; r < maxRows; r++) {
@@ -555,7 +565,7 @@ function renderHost(roomCode) {
           const r = Number(tile.dataset.row);
           const tid = tile.dataset.tid;
           const clue = cols[c].clues[r];
-          await remove(ref(db, `rooms/${roomCode}/buzzes/${tid}`));
+          try { await remove(ref(db, `rooms/${roomCode}/buzzes/${tid}`)); } catch (e) {}
           await update(ref(db, `rooms/${roomCode}/state`), {
             phase: "jeopardy_clue",
             activeClue: {
@@ -589,14 +599,12 @@ function renderHost(roomCode) {
       return;
     }
 
-    // 2. ACTIVE JEOPARDY CLUE + BUZZERS
     if (state.phase === "jeopardy_clue") {
       const ac = state.activeClue;
       if (!ac) return;
       const lockedOut = state.lockedOutUids || {};
       const buzzesForClue = (roomData.buzzes && roomData.buzzes[ac.itemId]) || {};
 
-      // Auto-resolve earliest server timestamp buzz winner when buzzers are open
       if (state.buzzersOpen && !state.buzzWinnerUid && !ac.dailyDouble) {
         const validBuzzes = Object.entries(buzzesForClue)
           .filter(([uid, b]) => !lockedOut[uid] && b && b.serverTime)
@@ -612,7 +620,6 @@ function renderHost(roomCode) {
       const activePlayerName = activePlayerUid && playersObj[activePlayerUid] ? playersObj[activePlayerUid].name : null;
       const activePts = ac.dailyDouble ? (Number(state.dailyDoubleWager) || ac.value) : ac.value;
 
-      // Daily Double Wager Setup before revealing clue
       if (ac.dailyDouble && !state.clueRevealed) {
         const playerOpts = Object.entries(playersObj).map(([uid, p]) => `<option value="${uid}">${escapeHtml(p.name)} (${p.score || 0} pts)</option>`).join("");
         panel.innerHTML = `
@@ -673,7 +680,7 @@ function renderHost(roomCode) {
 
       const unlockBtn = document.getElementById("unlockBuzzBtn");
       if (unlockBtn) unlockBtn.onclick = async () => {
-        await remove(ref(db, `rooms/${roomCode}/buzzes/${ac.itemId}`));
+        try { await remove(ref(db, `rooms/${roomCode}/buzzes/${ac.itemId}`)); } catch (e) {}
         await update(ref(db, `rooms/${roomCode}/state`), { buzzersOpen: true, buzzWinnerUid: null });
       };
 
@@ -700,7 +707,7 @@ function renderHost(roomCode) {
             [`usedTiles/${ac.itemId}`]: true
           });
         } else {
-          await remove(ref(db, `rooms/${roomCode}/buzzes/${ac.itemId}/${activePlayerUid}`));
+          try { await remove(ref(db, `rooms/${roomCode}/buzzes/${ac.itemId}/${activePlayerUid}`)); } catch (e) {}
           await update(ref(db, `rooms/${roomCode}/state`), {
             buzzWinnerUid: null,
             buzzersOpen: true,
@@ -719,7 +726,6 @@ function renderHost(roomCode) {
       return;
     }
 
-    // 3. FINAL JEOPARDY (WAGER -> CLUE -> REVEAL)
     if (["jeopardy_final_wager", "jeopardy_final_clue", "jeopardy_final_reveal"].includes(state.phase)) {
       const fin = round.final || { category: "Final Jeopardy", clue: "", answer: "" };
       const finalEntries = (roomData.answers && roomData.answers[roundId] && roomData.answers[roundId].final) || {};
@@ -799,7 +805,6 @@ function renderHost(roomCode) {
     const mode = (roomData.meta && roomData.meta.mode) || "friends";
     panel.style.display = "block";
 
-    // JEOPARDY
     if (round.type === "jeopardy") {
       if (state.phase === "round_intro") {
         panel.innerHTML = `
@@ -817,28 +822,19 @@ function renderHost(roomCode) {
       renderJeopardyHost(panel, round, roundId, state);
       return;
     }
-    // DRAW & GUESS
+
     if (round.type === "draw") {
       renderDrawHost(panel, roomCode, round, roundId, roomData, { db, ref, set, update, remove, escapeHtml, normalizeAnswer, adjustPlayerScore });
       return;
     }
-    // SCAVENGER HUNT (SPRINT)
+
     if (round.type === "sprint") {
       renderSprintHost(panel, roomCode, round, roundId, roomData, { db, ref, update, escapeHtml, adjustPlayerScore });
       return;
     }
 
-    // CHRISTMAS CONNECTIONS
     if (round.type === "connections") {
       renderConnectionsHost(panel, roomCode, round, roundId, roomData, { db, ref, update, escapeHtml, adjustPlayerScore });
-      return;
-    }
-    // OTHER UNBUILT TYPES
-    if (round.type !== "trivia") {
-      panel.innerHTML = `
-        <h3 style="color: var(--highlight);">Active Round: ${escapeHtml(round.title)} (${escapeHtml(round.type)})</h3>
-        <p class="muted" style="margin-top: 8px;">Round title card is live on the Big Screen. Engine for "${escapeHtml(round.type)}" is coming next!</p>
-      `;
       return;
     }
 
@@ -1070,7 +1066,7 @@ function renderHost(roomCode) {
   activeUnsubscribers.push(unsubRoom);
 }
 
-// ---------- BIG SCREEN VIEW (Anti-Flicker Diffed) ----------
+// ---------- BIG SCREEN VIEW ----------
 function renderScreen(roomCode) {
   if (!roomCode) {
     appEl.className = "container center-stack";
@@ -1179,7 +1175,6 @@ function renderScreen(roomCode) {
       if (state.phase === "trivia_question") {
         const key = `tq|${state.currentRoundId}|${item.id}|${state.acceptingAnswers}`;
         if (key === lastRenderKey) {
-          // Smoothly update zoom and answer count in place without re-rendering!
           const imgEl = document.getElementById("screenZoomImg");
           if (imgEl) imgEl.style.transform = `scale(${zoomScale})`;
           const ptsEl = document.getElementById("screenPtsTag");
@@ -1371,6 +1366,7 @@ function renderScreen(roomCode) {
       `;
       return;
     }
+
     // 6.5 DRAW & GUESS
     if (["draw_canvas", "draw_guess", "draw_reveal"].includes(state.phase)) {
       const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
@@ -1380,6 +1376,7 @@ function renderScreen(roomCode) {
       lastRenderKey = keyBox.val;
       return;
     }
+
     // 6.6 SCAVENGER HUNT (SPRINT)
     if (["sprint_timer", "sprint_vote", "sprint_reveal"].includes(state.phase)) {
       const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
@@ -1399,6 +1396,7 @@ function renderScreen(roomCode) {
       lastRenderKey = keyBox.val;
       return;
     }
+
     // 7. STANDINGS
     if (state.phase === "standings") {
       const key = `st|${players.map(p => `${p.name}:${p.score}`).join(",")}`;
@@ -1652,6 +1650,7 @@ async function joinRoom(code, name) {
       };
       return;
     }
+
     // 3.5 DRAW & GUESS
     if (["draw_canvas", "draw_guess"].includes(state.phase)) {
       const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
@@ -1659,6 +1658,7 @@ async function joinRoom(code, name) {
       renderDrawPlayer(appEl, code, round, state.currentRoundId, val, currentUser, me, { db, ref, set, serverTimestamp, escapeHtml });
       return;
     }
+
     // 3.6 SCAVENGER HUNT (SPRINT)
     if (["sprint_timer", "sprint_vote"].includes(state.phase)) {
       const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
@@ -1674,6 +1674,7 @@ async function joinRoom(code, name) {
       renderConnectionsPlayer(appEl, code, round, state.currentRoundId, val, currentUser, me, { db, ref, set, serverTimestamp, escapeHtml });
       return;
     }
+
     // 4. TRIVIA QUESTION INPUT
     if (state.phase === "trivia_question") {
       const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
@@ -1735,8 +1736,11 @@ async function joinRoom(code, name) {
     if (state.phase === "standings") statusMsg = "📊 Check the Big Screen for live standings!";
     else if (state.phase === "podium") statusMsg = "🏆 Game over! Check the Final Podium!";
     else if (state.phase === "round_intro") statusMsg = "🎬 Get ready for the next round!";
-    else if (state.phase === "trivia_reveal" || state.phase === "jeopardy_final_reveal") statusMsg = "📣 Check the Big Screen for the reveal!";
-    else if (state.phase === "jeopardy_board") statusMsg = "🎯 Watch the Jeopardy board on the Big Screen!";
+    else if (["trivia_reveal", "jeopardy_final_reveal", "draw_reveal", "sprint_reveal", "connections_reveal"].includes(state.phase)) {
+      statusMsg = "📣 Check the Big Screen for the reveal!";
+    } else if (state.phase === "jeopardy_board") {
+      statusMsg = "🎯 Watch the Jeopardy board on the Big Screen!";
+    }
 
     appEl.innerHTML = `
       <div style="max-width: 420px; width: 100%;" class="card">
