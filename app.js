@@ -2,7 +2,6 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getDatabase, ref, set, get, update, onValue, onDisconnect, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-// Your Firebase configuration
 const firebaseConfig = {
   apiKey: "AIzaSyDdO9PTNYrkZOebINDilx16YznZbQU-mhw",
   authDomain: "party-game-engine-5370e.firebaseapp.com",
@@ -20,27 +19,51 @@ const db = getDatabase(app);
 const appEl = document.getElementById("app");
 let currentUser = null;
 let activeUnsubscribers = [];
+let confettiAnimId = null;
+
+// Built-in Sample Cartridge for Milestone 2 & 3 testing
+const SAMPLE_CARTRIDGE = {
+  title: "The Christmas Spectacle 2026",
+  defaultMode: "friends",
+  playlist: ["trivia", "stills", "music", "obfuscated", "draw", "jeopardy", "scavenger", "connections"],
+  rounds: {
+    trivia: { type: "trivia", title: "Christmas Trivia", familySafe: true, items: [{ id: "t1", prompt: "Which reindeer has a red nose?", answers: ["Rudolph"], points: 10 }] },
+    stills: { type: "trivia", title: "Zoomed-In Movie Stills", familySafe: true, items: [{ id: "s1", prompt: "Name this holiday movie!", answers: ["Home Alone"], points: 20 }] },
+    music: { type: "trivia", title: "Name That Tune (Spotify)", familySafe: true, items: [{ id: "m1", hostNote: "Play Last Christmas", answers: ["Last Christmas"], points: 10 }] },
+    obfuscated: { type: "trivia", title: "Obfuscated Media (Spicy)", familySafe: false, items: [{ id: "o1", prompt: "Rap Remix Mashup #1", answers: ["Rockin Around the Christmas Tree"], points: 20 }] },
+    draw: { type: "draw", title: "Draw & Guess", familySafe: true, prompts: ["Santa stuck in a chimney", "Angry Gingerbread Man"] },
+    jeopardy: { type: "jeopardy", title: "Christmas Jeopardy", familySafe: true, columns: [{ category: "Movies", clues: [{ value: 100, clue: "Buddy's favorite food group", answer: "Candy" }] }] },
+    scavenger: { type: "sprint", title: "12 Days Scavenger Hunt 2.0", familySafe: true, sprints: [{ prompt: "Most questionable giftable item in your house", seconds: 60 }] },
+    connections: { type: "connections", title: "Christmas Connections", familySafe: true, groups: [{ name: "Words after Santa", items: ["Claus", "Hat", "Sleigh", "Workshop"], difficulty: 1 }] }
+  }
+};
 
 // ---------- Helpers ----------
 function clearListeners() {
   activeUnsubscribers.forEach(fn => fn());
   activeUnsubscribers = [];
+  stopConfetti();
 }
 
 function generateRoomCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // Skips O and I
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   let code = "";
-  for (let i = 0; i < 4; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
+  for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
   return code;
 }
 
 function getRoute() {
   const hash = window.location.hash || "#/";
   const [path, queryStr] = hash.split("?");
-  const params = new URLSearchParams(queryStr || "");
-  return { path, params };
+  return { path, params: new URLSearchParams(queryStr || "") };
+}
+
+function getBaseUrl() {
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 }
 
 function applyThemeCss(cssText) {
@@ -48,17 +71,85 @@ function applyThemeCss(cssText) {
   styleTag.textContent = cssText || "";
   if (cssText) {
     const match = cssText.match(/--font-url:\s*["']([^"']+)["']/);
-    if (match && match[1]) {
-      document.getElementById("theme-font").href = match[1];
-    }
+    if (match && match[1]) document.getElementById("theme-font").href = match[1];
   }
 }
 
-function getBaseUrl() {
-  return `${window.location.origin}${window.location.pathname}`;
+// ---------- Cartridge Validator ----------
+function validateCartridge(data) {
+  const errors = [];
+  if (!data || typeof data !== "object") return ["File is not a valid JSON object."];
+  if (!data.title) errors.push("Missing 'title' field.");
+  if (!Array.isArray(data.playlist) || data.playlist.length === 0) errors.push("Missing or empty 'playlist' array.");
+  if (!data.rounds || typeof data.rounds !== "object") errors.push("Missing 'rounds' object.");
+  if (Array.isArray(data.playlist) && data.rounds) {
+    data.playlist.forEach((id) => {
+      if (!data.rounds[id]) errors.push(`Playlist references round '${id}', which is missing from 'rounds'.`);
+      else if (!data.rounds[id].title || !data.rounds[id].type) errors.push(`Round '${id}' needs both a 'title' and 'type'.`);
+    });
+  }
+  return errors;
 }
 
-// ---------- Views ----------
+// ---------- Central Scoring ----------
+async function adjustPlayerScore(roomCode, uid, delta) {
+  const scoreRef = ref(db, `rooms/${roomCode}/players/${uid}/score`);
+  const snap = await get(scoreRef);
+  const current = snap.exists() ? Number(snap.val()) : 0;
+  await set(scoreRef, current + delta);
+}
+
+// ---------- Confetti ----------
+function startConfetti() {
+  stopConfetti();
+  const canvas = document.createElement("canvas");
+  canvas.id = "confetti-canvas";
+  document.body.appendChild(canvas);
+  const ctx = canvas.getContext("2d");
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const rawColors = getComputedStyle(document.documentElement).getPropertyValue("--confetti") || "#C8102E, #F2B93B, #FFF4DC, #2E9E6B";
+  const colors = rawColors.split(",").map(c => c.trim()).filter(Boolean);
+  const pieces = Array.from({ length: 110 }, () => ({
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height - canvas.height,
+    w: 8 + Math.random() * 6,
+    h: 12 + Math.random() * 8,
+    color: colors[Math.floor(Math.random() * colors.length)],
+    vy: 2 + Math.random() * 4,
+    vx: (Math.random() - 0.5) * 2,
+    rot: Math.random() * Math.PI * 2,
+    vrot: (Math.random() - 0.5) * 0.15
+  }));
+
+  function loop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    pieces.forEach(p => {
+      p.y += p.vy;
+      p.x += p.vx;
+      p.rot += p.vrot;
+      if (p.y > canvas.height) { p.y = -20; p.x = Math.random() * canvas.width; }
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      ctx.restore();
+    });
+    confettiAnimId = requestAnimationFrame(loop);
+  }
+  loop();
+}
+
+function stopConfetti() {
+  if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+  confettiAnimId = null;
+  const old = document.getElementById("confetti-canvas");
+  if (old) old.remove();
+}
+
+// ---------- HOME VIEW ----------
 function renderHome() {
   appEl.className = "container center-stack";
   appEl.innerHTML = `
@@ -99,7 +190,7 @@ function renderHost(roomCode) {
       await set(ref(db, `rooms/${code}/meta`), {
         createdAt: serverTimestamp(),
         hostUid: currentUser.uid,
-        cartridgeTitle: "The Christmas Spectacle 2026",
+        cartridgeTitle: "Party Game Engine",
         mode: "friends",
         status: "lobby",
         themeCss: ""
@@ -122,41 +213,117 @@ function renderHost(roomCode) {
   appEl.innerHTML = `
     <div class="status-bar">
       <div>
-        <h2 style="color: var(--highlight);">🎛️ Host Panel</h2>
-        <span class="muted">Room Code: <strong style="color: var(--text);">${roomCode}</strong></span>
+        <h2 style="color: var(--highlight);">🎛️ Host Panel — <span id="hostTitle">Room ${roomCode}</span></h2>
+        <span class="muted">Code: <strong style="color: var(--text);">${roomCode}</strong></span>
       </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+        <div class="mode-toggle">
+          <button id="modeFriendsBtn" class="active">😈 Friends</button>
+          <button id="modeFamilyBtn">👼 Family</button>
+        </div>
+        <a href="${screenUrl}" target="_blank" class="btn btn-gold btn-sm">📺 Big Screen</a>
+        <button id="copyJoinBtn" class="btn btn-ghost btn-sm">🔗 Copy Link</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+      <strong>Big Screen View:</strong>
       <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-        <a href="${screenUrl}" target="_blank" class="btn btn-gold">📺 Open Big Screen</a>
-        <button id="copyJoinBtn" class="btn btn-ghost">🔗 Copy Player Link</button>
+        <button id="showLobbyBtn" class="btn btn-ghost btn-sm">🏠 Lobby</button>
+        <button id="showStandingsBtn" class="btn btn-gold btn-sm">📊 Show Standings</button>
+        <button id="showPodiumBtn" class="btn btn-success btn-sm">🏆 Show Podium</button>
       </div>
     </div>
 
     <div class="host-grid">
+      <!-- Left Column: Cartridge & Playlist -->
       <div class="card">
-        <h3 style="margin-bottom: 12px;">🎨 Theme (.css)</h3>
-        <p class="muted" style="margin-bottom: 14px;">Import a custom theme file to restyle the Big Screen and all player phones live.</p>
-        <input type="file" id="themeFileInput" accept=".css" style="margin-bottom: 12px;" />
-        <div style="display: flex; gap: 10px;">
-          <button id="resetThemeBtn" class="btn btn-ghost" style="padding: 8px 14px; font-size: 0.9rem;">Reset to Default</button>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;">
+          <h3>📼 Round Playlist</h3>
+          <div style="display: flex; gap: 8px;">
+            <button id="loadSampleBtn" class="btn btn-success btn-sm">Load Sample Xmas</button>
+            <label class="btn btn-ghost btn-sm" style="cursor: pointer;">
+              Upload .json <input type="file" id="cartridgeInput" accept=".json" style="display: none;" />
+            </label>
+          </div>
         </div>
-        <p id="themeStatus" class="muted" style="margin-top: 10px;"></p>
+        <div id="cartridgeError" class="error-msg" style="display: none; margin-bottom: 12px;"></div>
+        <div id="playlistContainer">
+          <p class="muted">No cartridge loaded yet. Click "Load Sample Xmas" or upload a cartridge.json file.</p>
+        </div>
       </div>
 
-      <div class="card">
-        <h3 style="margin-bottom: 12px;">👥 Joined Players (<span id="playerCount">0</span>)</h3>
-        <div id="hostPlayerList" class="player-grid" style="justify-content: flex-start;">
-          <span class="muted">Waiting for players to join...</span>
+      <!-- Right Column: Players & Theme -->
+      <div style="display: flex; flex-direction: column; gap: 20px;">
+        <div class="card">
+          <h3 style="margin-bottom: 12px;">👥 Players & Scores (<span id="playerCount">0</span>)</h3>
+          <div id="hostPlayerList">
+            <p class="muted">Waiting for players to join...</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom: 8px;">🎨 Theme (.css)</h3>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+            <input type="file" id="themeFileInput" accept=".css" style="max-width: 220px;" />
+            <button id="resetThemeBtn" class="btn btn-ghost btn-sm">Reset</button>
+          </div>
+          <p id="themeStatus" class="muted" style="margin-top: 8px;"></p>
         </div>
       </div>
     </div>
   `;
 
+  // Room state cache for host UI
+  let roomData = { meta: {}, state: {}, cartridge: null, playlist: [], skipped: {} };
+
+  async function saveCartridge(data) {
+    const errors = validateCartridge(data);
+    const errEl = document.getElementById("cartridgeError");
+    if (errors.length > 0) {
+      errEl.innerHTML = `<strong>Cartridge Errors:</strong><br/>• ${errors.join("<br/>• ")}`;
+      errEl.style.display = "block";
+      return;
+    }
+    errEl.style.display = "none";
+    await update(ref(db, `rooms/${roomCode}`), {
+      cartridge: data,
+      playlist: data.playlist,
+      "meta/cartridgeTitle": data.title,
+      "meta/mode": data.defaultMode || "friends",
+      "state/skippedRounds": {}
+    });
+  }
+
+  document.getElementById("loadSampleBtn").onclick = () => saveCartridge(SAMPLE_CARTRIDGE);
+
+  document.getElementById("cartridgeInput").onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        saveCartridge(JSON.parse(ev.target.result));
+      } catch (err) {
+        const errEl = document.getElementById("cartridgeError");
+        errEl.textContent = `Invalid JSON file: ${err.message}`;
+        errEl.style.display = "block";
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  document.getElementById("modeFriendsBtn").onclick = () => update(ref(db, `rooms/${roomCode}/meta`), { mode: "friends" });
+  document.getElementById("modeFamilyBtn").onclick = () => update(ref(db, `rooms/${roomCode}/meta`), { mode: "family" });
+
+  document.getElementById("showLobbyBtn").onclick = () => update(ref(db, `rooms/${roomCode}/state`), { phase: "lobby", currentRoundId: null });
+  document.getElementById("showStandingsBtn").onclick = () => update(ref(db, `rooms/${roomCode}/state`), { phase: "standings" });
+  document.getElementById("showPodiumBtn").onclick = () => update(ref(db, `rooms/${roomCode}/state`), { phase: "podium" });
+
   document.getElementById("copyJoinBtn").onclick = () => {
     navigator.clipboard.writeText(playUrl);
-    document.getElementById("copyJoinBtn").textContent = "✅ Link Copied!";
-    setTimeout(() => {
-      document.getElementById("copyJoinBtn").textContent = "🔗 Copy Player Link";
-    }, 2000);
+    document.getElementById("copyJoinBtn").textContent = "✅ Copied!";
+    setTimeout(() => (document.getElementById("copyJoinBtn").textContent = "🔗 Copy Link"), 2000);
   };
 
   document.getElementById("themeFileInput").onchange = (e) => {
@@ -164,8 +331,7 @@ function renderHost(roomCode) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = async (ev) => {
-      const cssText = ev.target.result;
-      await update(ref(db, `rooms/${roomCode}/meta`), { themeCss: cssText });
+      await update(ref(db, `rooms/${roomCode}/meta`), { themeCss: ev.target.result });
       document.getElementById("themeStatus").textContent = `Applied: ${file.name}`;
     };
     reader.readAsText(file);
@@ -176,30 +342,125 @@ function renderHost(roomCode) {
     document.getElementById("themeStatus").textContent = "Reset to default Christmas theme.";
   };
 
-  // Live listeners
-  const unsubMeta = onValue(ref(db, `rooms/${roomCode}/meta`), (snap) => {
-    const meta = snap.val();
-    if (meta && meta.themeCss !== undefined) applyThemeCss(meta.themeCss);
-  });
-
-  const unsubPlayers = onValue(ref(db, `rooms/${roomCode}/players`), (snap) => {
-    const players = snap.val() || {};
-    const list = Object.values(players);
-    document.getElementById("playerCount").textContent = list.length;
-    const listEl = document.getElementById("hostPlayerList");
-    if (list.length === 0) {
-      listEl.innerHTML = `<span class="muted">Waiting for players to join...</span>`;
+  function renderPlaylist() {
+    const container = document.getElementById("playlistContainer");
+    const { cartridge, playlist, meta, state } = roomData;
+    if (!cartridge || !playlist || playlist.length === 0) {
+      container.innerHTML = `<p class="muted">No cartridge loaded yet. Click "Load Sample Xmas" or upload a cartridge.json file.</p>`;
       return;
     }
-    listEl.innerHTML = list.map(p => `
-      <div class="player-chip">
-        <span class="dot" style="opacity: ${p.connected ? 1 : 0.3}"></span>
-        ${escapeHtml(p.name)} <span style="color: var(--highlight);">(${p.score || 0})</span>
-      </div>
-    `).join("");
+
+    const mode = meta.mode || "friends";
+    const skipped = (state && state.skippedRounds) || {};
+
+    container.innerHTML = playlist.map((roundId, idx) => {
+      const r = cartridge.rounds[roundId];
+      if (!r) return "";
+      const isFamilyHidden = mode === "family" && r.familySafe === false;
+      const isSkipped = !!skipped[roundId] || isFamilyHidden;
+      const isActive = state.phase === "round_intro" && state.currentRoundId === roundId;
+
+      return `
+        <div class="playlist-item ${isActive ? "active" : ""} ${isSkipped ? "skipped" : ""}">
+          <div>
+            <strong>${idx + 1}. ${escapeHtml(r.title)}</strong>
+            <div style="display: flex; gap: 6px; margin-top: 4px;">
+              <span class="tag">${escapeHtml(r.type)}</span>
+              ${r.familySafe === false ? `<span class="tag tag-spicy">Friends Only</span>` : ""}
+            </div>
+          </div>
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <button class="btn btn-ghost btn-sm move-up" data-idx="${idx}" ${idx === 0 ? "disabled" : ""}>↑</button>
+            <button class="btn btn-ghost btn-sm move-down" data-idx="${idx}" ${idx === playlist.length - 1 ? "disabled" : ""}>↓</button>
+            ${!isFamilyHidden ? `<button class="btn btn-ghost btn-sm toggle-skip" data-id="${roundId}">${skipped[roundId] ? "Restore" : "Skip"}</button>` : ""}
+            <button class="btn btn-gold btn-sm launch-round" data-id="${roundId}" ${isSkipped ? "disabled" : ""}>▶</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    container.querySelectorAll(".move-up").forEach(btn => {
+      btn.onclick = () => {
+        const i = Number(btn.dataset.idx);
+        const next = [...playlist];
+        [next[i - 1], next[i]] = [next[i], next[i - 1]];
+        set(ref(db, `rooms/${roomCode}/playlist`), next);
+      };
+    });
+
+    container.querySelectorAll(".move-down").forEach(btn => {
+      btn.onclick = () => {
+        const i = Number(btn.dataset.idx);
+        const next = [...playlist];
+        [next[i + 1], next[i]] = [next[i], next[i + 1]];
+        set(ref(db, `rooms/${roomCode}/playlist`), next);
+      };
+    });
+
+    container.querySelectorAll(".toggle-skip").forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.dataset.id;
+        set(ref(db, `rooms/${roomCode}/state/skippedRounds/${id}`), !skipped[id]);
+      };
+    });
+
+    container.querySelectorAll(".launch-round").forEach(btn => {
+      btn.onclick = () => {
+        update(ref(db, `rooms/${roomCode}/state`), {
+          phase: "round_intro",
+          currentRoundId: btn.dataset.id
+        });
+      };
+    });
+  }
+
+  // Subscribe to whole room for Host
+  const unsubRoom = onValue(ref(db, `rooms/${roomCode}`), (snap) => {
+    const val = snap.val() || {};
+    roomData.meta = val.meta || {};
+    roomData.state = val.state || {};
+    roomData.cartridge = val.cartridge || null;
+    roomData.playlist = val.playlist || [];
+
+    if (roomData.meta.themeCss !== undefined) applyThemeCss(roomData.meta.themeCss);
+    document.getElementById("hostTitle").textContent = roomData.meta.cartridgeTitle || `Room ${roomCode}`;
+
+    const mode = roomData.meta.mode || "friends";
+    document.getElementById("modeFriendsBtn").classList.toggle("active", mode === "friends");
+    document.getElementById("modeFamilyBtn").classList.toggle("active", mode === "family");
+
+    renderPlaylist();
+
+    // Render players with +/- score controls
+    const playersObj = val.players || {};
+    const entries = Object.entries(playersObj).sort((a, b) => (b[1].score || 0) - (a[1].score || 0));
+    document.getElementById("playerCount").textContent = entries.length;
+    const listEl = document.getElementById("hostPlayerList");
+
+    if (entries.length === 0) {
+      listEl.innerHTML = `<p class="muted">Waiting for players to join...</p>`;
+    } else {
+      listEl.innerHTML = entries.map(([uid, p]) => `
+        <div class="player-score-row">
+          <div>
+            <strong>${escapeHtml(p.name)}</strong>
+            <span style="color: var(--highlight); font-weight: 800; margin-left: 8px;">${p.score || 0} pts</span>
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <button class="btn btn-ghost btn-sm score-btn" data-uid="${uid}" data-delta="-10">-10</button>
+            <button class="btn btn-success btn-sm score-btn" data-uid="${uid}" data-delta="10">+10</button>
+            <button class="btn btn-gold btn-sm score-btn" data-uid="${uid}" data-delta="50">+50</button>
+          </div>
+        </div>
+      `).join("");
+
+      listEl.querySelectorAll(".score-btn").forEach(btn => {
+        btn.onclick = () => adjustPlayerScore(roomCode, btn.dataset.uid, Number(btn.dataset.delta));
+      });
+    }
   });
 
-  activeUnsubscribers.push(unsubMeta, unsubPlayers);
+  activeUnsubscribers.push(unsubRoom);
 }
 
 // ---------- BIG SCREEN VIEW ----------
@@ -224,51 +485,104 @@ function renderScreen(roomCode) {
   const playUrl = `${getBaseUrl()}#/play?room=${roomCode}`;
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(playUrl)}`;
 
-  appEl.className = "container center-stack";
-  appEl.innerHTML = `
-    <h1 id="screenTitle" style="font-size: 3rem; color: var(--highlight);">The Christmas Spectacle 2026</h1>
-    <div style="display: flex; gap: 32px; align-items: center; justify-content: center; flex-wrap: wrap; margin: 16px 0;">
-      <div class="qr-box">
-        <img src="${qrUrl}" alt="Join QR Code" width="220" height="220" style="display: block;" />
-      </div>
-      <div style="text-align: left;">
-        <p class="muted" style="font-size: 1.2rem; margin-bottom: 6px;">Scan to join or enter code:</p>
-        <div class="code-badge">${roomCode}</div>
-      </div>
-    </div>
-    <div class="card" style="max-width: 820px;">
-      <h3 style="margin-bottom: 8px; color: var(--highlight);">Players in Lobby (<span id="screenPlayerCount">0</span>)</h3>
-      <div id="screenPlayerList" class="player-grid">
-        <span class="muted">Waiting for players to scan in...</span>
-      </div>
-    </div>
-  `;
+  const unsubRoom = onValue(ref(db, `rooms/${roomCode}`), (snap) => {
+    const val = snap.val() || {};
+    const meta = val.meta || {};
+    const state = val.state || { phase: "lobby" };
+    const players = Object.values(val.players || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
 
-  const unsubMeta = onValue(ref(db, `rooms/${roomCode}/meta`), (snap) => {
-    const meta = snap.val();
-    if (!meta) return;
-    if (meta.cartridgeTitle) document.getElementById("screenTitle").textContent = meta.cartridgeTitle;
     if (meta.themeCss !== undefined) applyThemeCss(meta.themeCss);
-  });
+    if (state.phase !== "podium") stopConfetti();
 
-  const unsubPlayers = onValue(ref(db, `rooms/${roomCode}/players`), (snap) => {
-    const players = snap.val() || {};
-    const list = Object.values(players);
-    document.getElementById("screenPlayerCount").textContent = list.length;
-    const listEl = document.getElementById("screenPlayerList");
-    if (list.length === 0) {
-      listEl.innerHTML = `<span class="muted">Waiting for players to scan in...</span>`;
+    appEl.className = "container center-stack";
+
+    // 1. LOBBY
+    if (state.phase === "lobby") {
+      appEl.innerHTML = `
+        <h1 style="font-size: 3rem; color: var(--highlight);">${escapeHtml(meta.cartridgeTitle || "Party Game Engine")}</h1>
+        <div style="display: flex; gap: 32px; align-items: center; justify-content: center; flex-wrap: wrap; margin: 16px 0;">
+          <div class="qr-box"><img src="${qrUrl}" alt="Join QR Code" width="220" height="220" style="display: block;" /></div>
+          <div style="text-align: left;">
+            <p class="muted" style="font-size: 1.2rem; margin-bottom: 6px;">Scan to join or enter code:</p>
+            <div class="code-badge">${roomCode}</div>
+          </div>
+        </div>
+        <div class="card" style="max-width: 820px;">
+          <h3 style="margin-bottom: 8px; color: var(--highlight);">Players in Lobby (${players.length})</h3>
+          <div class="player-grid">
+            ${players.length === 0 ? `<span class="muted">Waiting for players to scan in...</span>` : players.map(p => `
+              <div class="player-chip" style="font-size: 1.3rem; padding: 12px 22px;">
+                <span class="dot" style="opacity: ${p.connected ? 1 : 0.3}"></span>${escapeHtml(p.name)}
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
       return;
     }
-    listEl.innerHTML = list.map(p => `
-      <div class="player-chip" style="font-size: 1.3rem; padding: 12px 22px;">
-        <span class="dot" style="opacity: ${p.connected ? 1 : 0.3}"></span>
-        ${escapeHtml(p.name)}
-      </div>
-    `).join("");
+
+    // 2. ROUND TITLE CARD
+    if (state.phase === "round_intro") {
+      const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
+      const roundIdx = (val.playlist || []).indexOf(state.currentRoundId) + 1;
+      appEl.innerHTML = `
+        <div class="round-banner">
+          <p style="color: var(--highlight); font-weight: 800; font-size: 1.3rem; text-transform: uppercase; letter-spacing: 0.12em;">
+            Up Next — Round ${roundIdx || ""}
+          </p>
+          <h1 style="font-size: 3.6rem; margin: 16px 0;">${escapeHtml(round ? round.title : "Next Round")}</h1>
+          <span class="tag" style="font-size: 1rem; padding: 6px 14px;">${escapeHtml(round ? round.type : "")}</span>
+        </div>
+      `;
+      return;
+    }
+
+    // 3. ANIMATED STANDINGS
+    if (state.phase === "standings") {
+      appEl.innerHTML = `
+        <h1 style="font-size: 3rem; color: var(--highlight); margin-bottom: 10px;">📊 Live Standings</h1>
+        <div class="standings-list">
+          ${players.length === 0 ? `<p class="muted">No players yet.</p>` : players.map((p, i) => `
+            <div class="standing-row ${i === 0 ? "rank-1" : ""}" style="animation-delay: ${i * 0.08}s;">
+              <span>#${i + 1} &nbsp; ${escapeHtml(p.name)}</span>
+              <span style="color: var(--highlight);">${p.score || 0} pts</span>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      return;
+    }
+
+    // 4. WINNER PODIUM + CONFETTI
+    if (state.phase === "podium") {
+      const p1 = players[0] || { name: "—", score: 0 };
+      const p2 = players[1] || { name: "—", score: 0 };
+      const p3 = players[2] || { name: "—", score: 0 };
+      appEl.innerHTML = `
+        <h1 style="font-size: 3.4rem; color: var(--highlight);">🏆 Final Podium 🏆</h1>
+        <div class="podium-stage">
+          <div class="podium-col podium-2" style="animation-delay: 0.2s;">
+            <div class="podium-name">${escapeHtml(p2.name)}</div>
+            <div class="podium-score">${p2.score || 0} pts</div>
+            <div class="podium-block">2</div>
+          </div>
+          <div class="podium-col podium-1" style="animation-delay: 0.4s;">
+            <div class="podium-name">👑 ${escapeHtml(p1.name)}</div>
+            <div class="podium-score">${p1.score || 0} pts</div>
+            <div class="podium-block">1</div>
+          </div>
+          <div class="podium-col podium-3" style="animation-delay: 0.1s;">
+            <div class="podium-name">${escapeHtml(p3.name)}</div>
+            <div class="podium-score">${p3.score || 0} pts</div>
+            <div class="podium-block">3</div>
+          </div>
+        </div>
+      `;
+      startConfetti();
+    }
   });
 
-  activeUnsubscribers.push(unsubMeta, unsubPlayers);
+  activeUnsubscribers.push(unsubRoom);
 }
 
 // ---------- PLAYER VIEW ----------
@@ -276,7 +590,6 @@ function renderPlay(prefillRoom) {
   const savedRoom = prefillRoom || localStorage.getItem("pge_player_room") || "";
   const savedName = localStorage.getItem("pge_player_name") || "";
 
-  // Auto-reconnect if already joined this room before
   if (prefillRoom && savedName && prefillRoom === localStorage.getItem("pge_player_room")) {
     joinRoom(prefillRoom, savedName);
     return;
@@ -314,11 +627,10 @@ function renderPlay(prefillRoom) {
 
     const metaSnap = await get(ref(db, `rooms/${code}/meta`));
     if (!metaSnap.exists()) {
-      errEl.textContent = `Room "${code}" was not found. Double-check the code on the Big Screen.`;
+      errEl.textContent = `Room "${code}" was not found.`;
       errEl.style.display = "block";
       return;
     }
-
     joinRoom(code, name);
   };
 }
@@ -331,25 +643,20 @@ async function joinRoom(code, name) {
   const existing = await get(playerRef);
   const currentScore = existing.exists() ? (existing.val().score || 0) : 0;
 
-  await set(playerRef, {
-    name,
-    score: currentScore,
-    joinedAt: serverTimestamp(),
-    connected: true
-  });
+  await set(playerRef, { name, score: currentScore, joinedAt: serverTimestamp(), connected: true });
   onDisconnect(ref(db, `rooms/${code}/players/${currentUser.uid}/connected`)).set(false);
 
   appEl.className = "container center-stack";
   appEl.innerHTML = `
     <div style="max-width: 420px; width: 100%;" class="card">
       <p class="muted">Room ${code}</p>
-      <h1 style="color: var(--highlight); margin: 8px 0;">You're in, ${escapeHtml(name)}!</h1>
-      <p id="playerStatus" class="muted" style="margin-bottom: 20px;">Watch the Big Screen — waiting for the host to start...</p>
+      <h1 style="color: var(--highlight); margin: 8px 0;">${escapeHtml(name)}</h1>
+      <p id="playerStatus" class="muted" style="margin-bottom: 20px;">Watch the Big Screen — waiting for the host...</p>
       <div class="code-badge" style="font-size: 1.8rem; letter-spacing: 0.05em;">
         Score: <span id="myScore">${currentScore}</span>
       </div>
       <div style="margin-top: 24px;">
-        <button id="leaveBtn" class="btn btn-ghost" style="padding: 8px 16px; font-size: 0.85rem;">Switch Name / Room</button>
+        <button id="leaveBtn" class="btn btn-ghost btn-sm">Switch Name / Room</button>
       </div>
     </div>
   `;
@@ -365,18 +672,19 @@ async function joinRoom(code, name) {
   });
 
   const unsubMe = onValue(playerRef, (snap) => {
-    if (snap.exists()) {
-      document.getElementById("myScore").textContent = snap.val().score || 0;
-    }
+    if (snap.exists()) document.getElementById("myScore").textContent = snap.val().score || 0;
   });
 
-  activeUnsubscribers.push(unsubMeta, unsubMe);
-}
+  const unsubState = onValue(ref(db, `rooms/${code}/state`), (snap) => {
+    const st = snap.val() || {};
+    const statusEl = document.getElementById("playerStatus");
+    if (st.phase === "standings") statusEl.textContent = "📊 Check the Big Screen for live standings!";
+    else if (st.phase === "podium") statusEl.textContent = "🏆 Game over! Check the Final Podium!";
+    else if (st.phase === "round_intro") statusEl.textContent = "🎬 Get ready for the next round!";
+    else statusEl.textContent = "Watch the Big Screen — waiting for the host...";
+  });
 
-function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, m => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[m]));
+  activeUnsubscribers.push(unsubMeta, unsubMe, unsubState);
 }
 
 // ---------- Router & Auth Boot ----------
