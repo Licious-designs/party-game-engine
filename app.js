@@ -308,7 +308,6 @@ function computeSuperlatives(val) {
   const playersObj = val.players || {};
   const awards = [];
 
-  // 1. Best Artist (most correct guesses earned on their drawings)
   const artistScore = {};
   Object.values(val.drawings || {}).forEach(d => {
     if (!d || !d.artistUid) return;
@@ -320,7 +319,6 @@ function computeSuperlatives(val) {
     awards.push({ icon: "🎨", title: "Best Artist", winner: playersObj[topArtist[0]].name, detail: `${topArtist[1]} correct guess${topArtist[1] === 1 ? "" : "es"}` });
   }
 
-  // 2. Trivia Sharpshooter (most full/auto answers in trivia rounds)
   const triviaWins = {};
   Object.entries(val.answers || {}).forEach(([rid, items]) => {
     Object.entries(items || {}).forEach(([iid, userMap]) => {
@@ -337,7 +335,6 @@ function computeSuperlatives(val) {
     awards.push({ icon: "🧠", title: "Trivia Sharpshooter", winner: playersObj[topTrivia[0]].name, detail: `${topTrivia[1]} nailed answer${topTrivia[1] === 1 ? "" : "s"}` });
   }
 
-  // 3. Fastest Trigger Finger (most Jeopardy buzzes won)
   const buzzWins = {};
   Object.values(val.buzzes || {}).forEach(clueBuzzes => {
     const earliest = Object.entries(clueBuzzes || {})
@@ -350,7 +347,6 @@ function computeSuperlatives(val) {
     awards.push({ icon: "⚡", title: "Fastest Trigger Finger", winner: playersObj[topBuzzer[0]].name, detail: `${topBuzzer[1]} first buzz${topBuzzer[1] === 1 ? "" : "es"}` });
   }
 
-  // 4. Puzzle Master (best Connections run)
   const connBest = Object.entries(val.connections || {})
     .filter(([uid, c]) => playersObj[uid] && c && Array.isArray(c.foundGroups) && c.foundGroups.length > 0)
     .sort((a, b) => (b[1].foundGroups.length - a[1].foundGroups.length) || ((a[1].mistakes || 0) - (b[1].mistakes || 0)))[0];
@@ -539,7 +535,6 @@ function renderHost(roomCode) {
     </div>
   `;
 
-  // Running Host Clock (click to reset to 00:00)
   let clockStart = Date.now();
   const clockEl = document.getElementById("hostClock");
   clockEl.onclick = () => { clockStart = Date.now(); };
@@ -1200,7 +1195,6 @@ function renderScreen(roomCode) {
     return;
   }
 
-  // Floating Sound Toggle on Big Screen (also unlocks browser audio on click)
   const sndBtn = document.createElement("button");
   sndBtn.id = "soundToggleBtn";
   sndBtn.className = "sound-toggle-btn";
@@ -1230,7 +1224,6 @@ function renderScreen(roomCode) {
     if (state.phase !== "podium") stopConfetti();
     syncPauseOverlay(!!state.paused);
 
-    // Trigger Big Screen Sound Effects
     if (state.lastSfx && state.lastSfx.ts && state.lastSfx.ts > lastSfxTs) {
       if (lastSfxTs !== 0) playSound(state.lastSfx.type);
       lastSfxTs = state.lastSfx.ts;
