@@ -1,6 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getDatabase, ref, set, get, update, remove, onValue, onDisconnect, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { renderDrawHost, renderDrawScreen, renderDrawPlayer } from "./draw.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDdO9PTNYrkZOebINDilx16YznZbQU-mhw",
@@ -761,7 +762,8 @@ function renderHost(roomCode) {
     const roundId = state.currentRoundId;
     const activePhases = [
       "round_intro", "trivia_question", "trivia_reveal",
-      "jeopardy_board", "jeopardy_clue", "jeopardy_final_wager", "jeopardy_final_clue", "jeopardy_final_reveal"
+      "jeopardy_board", "jeopardy_clue", "jeopardy_final_wager", "jeopardy_final_clue", "jeopardy_final_reveal",
+      "draw_canvas", "draw_guess", "draw_reveal"
     ];
     if (!cartridge || !roundId || !cartridge.rounds[roundId] || !activePhases.includes(state.phase)) {
       panel.style.display = "none";
@@ -790,7 +792,11 @@ function renderHost(roomCode) {
       renderJeopardyHost(panel, round, roundId, state);
       return;
     }
-
+  // DRAW & GUESS
+    if (round.type === "draw") {
+      renderDrawHost(panel, roomCode, round, roundId, roomData, { db, ref, set, update, remove, escapeHtml, normalizeAnswer, adjustPlayerScore });
+      return;
+    }
     // OTHER UNBUILT TYPES
     if (round.type !== "trivia") {
       panel.innerHTML = `
@@ -1329,6 +1335,15 @@ function renderScreen(roomCode) {
       `;
       return;
     }
+    // 6.5 DRAW & GUESS
+    if (["draw_canvas", "draw_guess", "draw_reveal"].includes(state.phase)) {
+      const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
+      if (!round) return;
+      const keyBox = { val: lastRenderKey };
+      renderDrawScreen(appEl, round, state.currentRoundId, val, keyBox, { escapeHtml });
+      lastRenderKey = keyBox.val;
+      return;
+    }
 
     // 7. STANDINGS
     if (state.phase === "standings") {
@@ -1583,7 +1598,13 @@ async function joinRoom(code, name) {
       };
       return;
     }
-
+    // 3.5 DRAW & GUESS
+    if (["draw_canvas", "draw_guess"].includes(state.phase)) {
+      const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
+      if (!round) return;
+      renderDrawPlayer(appEl, code, round, state.currentRoundId, val, currentUser, me, { db, ref, set, serverTimestamp, escapeHtml });
+      return;
+    }
     // 4. TRIVIA QUESTION INPUT
     if (state.phase === "trivia_question") {
       const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
