@@ -1,0 +1,38 @@
+:root {
+  /* Backgrounds */
+  --bg:            #0E3B2B;
+  --panel:         #14523C;
+  --tile:          #1C6B4D;
+  --tile-used:     #0B2E22;
+
+  /* Brand colors */
+  --accent:        #C8102E;
+  --accent-dark:   #7E0A1E;
+  --highlight:     #F2B93B;
+  --success:       #2E9E6B;
+
+  /* Text */
+  --text:          #FFF4DC;
+  --text-on-light: #0E3B2B;
+
+  /* Type */
+  --font-display:  'Bricolage Grotesque', Arial, sans-serif;
+  --font-body:     'Bricolage Grotesque', Arial, sans-serif;
+  --font-url:      "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&display=swap";
+
+  /* Shape */
+  --radius:        12px;
+
+  /* Podium */
+  --podium-1:      #F2B93B;
+  --podium-2:      #D8D8D8;
+  --podium-3:      #C98A4B;
+
+  /* Confetti */
+  --confetti:      #C8102E, #F2B93B, #FFF4DC, #2E9E6B;
+
+  /* Optional assets */
+  --bg-image:      none;
+  --logo-url:      none;
+  --sound-pack:    "default";
+}
