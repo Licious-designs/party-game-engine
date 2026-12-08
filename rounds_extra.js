@@ -546,7 +546,7 @@ export function renderConnectionsPlayer(appEl, code, round, roundId, val, curren
     const hearts = "❤️".repeat(Math.max(0, mistakesAllowed - mistakes)) + "🖤".repeat(mistakes);
 
     appEl.innerHTML = `
-      <div style="max-width: 480px; width: 100%;" class="card" style="padding: 16px;">
+      <div style="max-width: 480px; width: 100%; padding: 16px;" class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
           <span class="tag">🧩 Connections</span>
           <span style="font-size: 0.95rem;">${hearts}</span>

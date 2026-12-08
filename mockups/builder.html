@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Party Game Engine: Game Builder (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Manrope:wght@400;500;600;700;800&display=swap" />
+<style>
+:root {
+  --bg: #0a2a1f; --bg-deep: #051710;
+  --surface: rgba(255,246,229,.06); --surface-2: rgba(255,246,229,.10); --surface-solid: #10372a;
+  --line: rgba(255,240,210,.14);
+  --text: #fff6e5; --muted: rgba(255,246,229,.62);
+  --accent: #e0303f; --accent-2: #12895c; --gold: #f4c35a;
+  --success: #3ccf8e; --warn: #f5a524; --danger: #ef4f5f;
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-body: 'Manrope', system-ui, sans-serif;
+  --title-grad: linear-gradient(180deg, #fff6e5 10%, #f4c35a 95%);
+  --stage-bg: radial-gradient(70% 60% at 50% -10%, rgba(40,130,90,.55), transparent 70%), radial-gradient(50% 50% at 105% 110%, rgba(150,20,40,.55), transparent 70%), #0a2a1f;
+  --radius: 14px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg-deep); color: var(--text); font-family: var(--font-body); font-size: 14px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.mock-nav { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 16px; padding: 10px 18px; background: rgba(5,23,16,.92); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); flex-wrap: wrap; }
+.mock-brand { font-weight: 800; } .mock-brand small { color: var(--muted); font-weight: 600; margin-left: 6px; }
+.tabs { display: flex; gap: 4px; }
+.tabs button, .chip-btn { border: 1px solid var(--line); background: var(--surface); padding: 7px 12px; border-radius: 99px; cursor: pointer; font-weight: 700; }
+.tabs button.on { background: var(--gold); color: #1b1300; border-color: var(--gold); }
+.wrap { max-width: 1500px; margin: 0 auto; padding: 18px; }
+.mock-note { border: 1px dashed var(--gold); background: rgba(244,195,90,.07); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 16px; line-height: 1.5; }
+.mock-note ul { margin: 6px 0 0 18px; padding: 0; }
+.tab { display: none; } .tab.on { display: block; }
+.btn { border: 1px solid var(--line); background: var(--surface-2); padding: 8px 14px; border-radius: 10px; cursor: pointer; font-weight: 700; }
+.btn:hover { border-color: var(--gold); }
+.btn.primary { background: var(--gold); color: #1b1300; border-color: var(--gold); }
+.btn.ghost { background: transparent; }
+.btn.sm { padding: 5px 10px; font-size: 12px; }
+.btn.danger { color: var(--danger); }
+.muted { color: var(--muted); } .small { font-size: 12px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+h1, h2, h3 { margin: 0; } h2 { font-family: var(--font-display); font-size: 22px; }
+label.f { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin: 10px 0 4px; }
+input[type=text], input[type=number], input[type=url], textarea, select { width: 100%; background: rgba(0,0,0,.25); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; }
+input:focus, textarea:focus, select:focus { outline: 2px solid var(--gold); outline-offset: -1px; }
+textarea { resize: vertical; min-height: 54px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 800; background: var(--surface-2); border: 1px solid var(--line); }
+.pill.gold { color: var(--gold); border-color: rgba(244,195,90,.5); }
+.pill.ok { color: var(--success); border-color: rgba(60,207,142,.45); }
+.pill.warn { color: var(--warn); border-color: rgba(245,165,36,.5); }
+.pill.bad { color: var(--danger); border-color: rgba(239,79,95,.5); }
+.av { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; background: hsl(var(--h,140) 55% 35%); border: 2px solid rgba(255,255,255,.2); font-size: 14px; }
+
+/* ---- Library ---- */
+.signin { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 14px; }
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 10px; }
+.game-card { padding: 14px; border-radius: var(--radius); background: linear-gradient(160deg, var(--surface-2), var(--surface)); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; cursor: pointer; }
+.game-card:hover { border-color: var(--gold); }
+.game-card .cov { font-size: 34px; }
+.game-card h3 { font-family: var(--font-display); font-size: 18px; }
+.game-card .acts { display: flex; gap: 6px; margin-top: auto; flex-wrap: wrap; }
+.new-card { display: grid; place-items: center; text-align: center; border-style: dashed; min-height: 170px; }
+
+/* ---- Editor ---- */
+.ed-top { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.ed-top input.title { font-family: var(--font-display); font-size: 22px; font-weight: 800; background: transparent; border: 1px solid transparent; flex: 1; min-width: 280px; max-width: 520px; }
+.ed-top input.title:hover { border-color: var(--line); }
+.editors { display: flex; }
+.editors .av { margin-left: -6px; }
+.ed { display: grid; grid-template-columns: 250px minmax(0, 1fr) 440px; gap: 14px; align-items: start; }
+.rounds { display: flex; flex-direction: column; gap: 6px; }
+.rnd { display: grid; grid-template-columns: 16px 26px 1fr auto; gap: 6px; align-items: center; padding: 9px 10px; border-radius: 11px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.rnd.on { border-color: var(--gold); background: rgba(244,195,90,.1); }
+.rnd .grip { color: var(--muted); cursor: grab; font-size: 12px; }
+.rnd .ic { font-size: 18px; }
+.rnd b { display: block; font-size: 13px; } .rnd small { color: var(--muted); font-size: 11px; }
+.rnd.dragging { opacity: .4; }
+.add-menu { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.add-menu button { text-align: left; white-space: nowrap; }
+.add-menu button:last-child { grid-column: 1 / -1; }
+.panel-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.issues { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.issue { font-size: 12px; padding: 6px 9px; border-radius: 8px; background: rgba(239,79,95,.12); border: 1px solid rgba(239,79,95,.35); cursor: pointer; }
+.issue.warn { background: rgba(245,165,36,.12); border-color: rgba(245,165,36,.35); }
+.sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.sec > h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .12em; color: var(--gold); margin-bottom: 4px; }
+.qlist { display: flex; flex-direction: column; gap: 4px; }
+.q { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--line); cursor: pointer; }
+.q.on { border-color: var(--gold); background: rgba(244,195,90,.08); }
+.q .n { color: var(--muted); font-weight: 800; }
+.q .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 9px; background: rgba(0,0,0,.25); }
+.chips span { display: inline-flex; gap: 6px; align-items: center; padding: 3px 9px; border-radius: 99px; background: var(--surface-2); font-weight: 700; }
+.chips span button { background: none; border: 0; cursor: pointer; color: var(--muted); padding: 0; }
+.chips input { flex: 1; min-width: 120px; border: 0 !important; background: transparent !important; padding: 3px !important; outline: none !important; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 700; }
+.toggle i { width: 34px; height: 20px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); position: relative; }
+.toggle i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: .15s; }
+.toggle.on i { background: var(--accent-2); } .toggle.on i::after { left: 16px; background: #fff; }
+.media-check { display: flex; gap: 10px; align-items: center; margin-top: 6px; padding: 8px; border-radius: 9px; background: rgba(0,0,0,.2); border: 1px solid var(--line); }
+.media-check img { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; background: #000; }
+.media-tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+.media-tabs button.on { background: var(--gold); color: #1b1300; border-color: var(--gold); }
+
+/* Jeopardy grid */
+.jgrid { display: grid; gap: 6px; overflow-x: auto; }
+.jcat input { font-weight: 800; text-align: center; text-transform: uppercase; font-size: 12px; }
+.jcell { min-height: 74px; padding: 7px; border-radius: 9px; border: 1px solid var(--line); background: rgba(18,40,140,.25); cursor: pointer; position: relative; display: flex; flex-direction: column; gap: 3px; }
+.jcell:hover { border-color: var(--gold); }
+.jcell.on { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(244,195,90,.35); }
+.jcell .v { color: var(--gold); font-weight: 800; font-size: 12px; }
+.jcell .c { font-size: 11px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.jcell .a { font-size: 10px; color: var(--muted); }
+.jcell .tags { position: absolute; top: 5px; right: 6px; font-size: 11px; }
+.jcell.empty { background: rgba(239,79,95,.08); border-style: dashed; }
+.lock { position: absolute; inset: -1px; border-radius: 9px; border: 2px solid #6d7cff; pointer-events: none; }
+.lock span { position: absolute; top: -9px; left: 6px; background: #6d7cff; color: #fff; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 99px; }
+
+/* Connections */
+.cgroup { display: grid; grid-template-columns: 160px repeat(4, 1fr); gap: 6px; margin-bottom: 6px; align-items: center; }
+.cgroup .sw { height: 100%; min-height: 36px; border-radius: 9px; display: flex; align-items: center; padding: 0 8px; font-weight: 800; color: #1b1300; }
+
+/* Preview */
+.preview { position: sticky; top: 66px; }
+.stage { aspect-ratio: 16 / 9; width: 100%; border-radius: 14px; overflow: hidden; position: relative; background: var(--stage-bg); border: 1px solid var(--line); container-type: inline-size; }
+.stage .in { position: absolute; inset: 0; padding: 5cqi 6cqi; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 1.6cqi; }
+.stage .kick { font-size: 1.8cqi; font-weight: 800; letter-spacing: .24em; text-transform: uppercase; color: var(--gold); }
+.stage .ttl { font-family: var(--font-display); font-size: 6.4cqi; font-weight: 800; background: var(--title-grad); -webkit-background-clip: text; color: transparent; line-height: 1.05; }
+.stage .sub { font-style: italic; font-size: 2.6cqi; color: var(--muted); }
+.stage .desc { font-size: 2.1cqi; max-width: 80%; }
+.stage .rules { display: flex; gap: 1.2cqi; }
+.stage .rules div { padding: 1.2cqi 1.6cqi; border-radius: 1.4cqi; background: var(--surface-2); border: 1px solid var(--line); font-size: 1.7cqi; font-weight: 700; }
+.stage .rules small { display: block; color: var(--muted); font-weight: 600; font-size: 1.3cqi; }
+.stage .medal { font-size: 9cqi; line-height: 1; }
+.stage .qh { position: absolute; top: 3cqi; left: 4cqi; right: 4cqi; display: flex; justify-content: space-between; }
+.stage .qh span { font-size: 1.6cqi; font-weight: 800; padding: .6cqi 1.4cqi; border-radius: 99px; background: var(--surface-2); }
+.stage .qh .g { color: #1b1300; background: var(--gold); }
+.stage .qp { font-family: var(--font-display); font-size: 4.6cqi; font-weight: 800; line-height: 1.15; max-width: 90%; }
+.stage .med { width: 52cqi; aspect-ratio: 16 / 9; border-radius: 1.6cqi; overflow: hidden; background: #000; display: grid; place-items: center; }
+.stage .med img { width: 100%; height: 100%; object-fit: cover; }
+.stage .mv { font-size: 6cqi; }
+.stage .board { position: absolute; inset: 4cqi; display: grid; gap: .8cqi; }
+.stage .board div { border-radius: .8cqi; background: #1a2a8a; display: grid; place-items: center; font-weight: 800; color: var(--gold); font-size: 2.4cqi; text-align: center; padding: .4cqi; }
+.stage .board .h { background: #0f1a5e; color: #fff; font-size: 1.3cqi; letter-spacing: .06em; text-transform: uppercase; }
+.stage .empty { color: var(--muted); font-size: 2.4cqi; }
+.pv-tabs { display: flex; gap: 4px; margin: 8px 0; }
+.pv-tabs button.on { background: var(--gold); color: #1b1300; border-color: var(--gold); }
+.phone { width: 240px; margin: 0 auto; aspect-ratio: 9 / 18; border-radius: 26px; border: 6px solid #000; background: linear-gradient(180deg, #0d2e22, #071a12); padding: 14px 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.phone .ph { padding: 10px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.phone .pq { font-family: var(--font-display); font-weight: 800; font-size: 15px; }
+.phone .pi { width: 100%; aspect-ratio: 16 / 10; border-radius: 10px; background: #000; overflow: hidden; } .phone .pi img { width: 100%; height: 100%; object-fit: cover; }
+.phone .pin { padding: 9px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); }
+.phone .pbtn { padding: 10px; border-radius: 10px; background: var(--gold); color: #1b1300; font-weight: 800; text-align: center; }
+
+/* Modal */
+.modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; place-items: center; z-index: 50; }
+.modal-bg.on { display: grid; }
+.modal { width: min(560px, 92vw); background: var(--surface-solid); border: 1px solid var(--line); border-radius: 16px; padding: 18px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+.share-opt { padding: 12px; border-radius: 12px; border: 1px solid var(--line); margin-top: 10px; }
+.share-opt h4 { margin: 0 0 4px; }
+.share-link { display: flex; gap: 6px; margin-top: 8px; }
+.ed-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.ed-list div { display: flex; align-items: center; gap: 8px; }
+.toastx { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--gold); color: #1b1300; padding: 9px 16px; border-radius: 99px; font-weight: 800; z-index: 60; display: none; }
+
+@media (max-width: 1250px) { .ed { grid-template-columns: 220px minmax(0, 1fr); } .preview { grid-column: 1 / -1; position: static; } }
+</style>
+</head>
+<body>
+
+<nav class="mock-nav">
+  <div class="mock-brand">🛠️ Game Builder <small>Mockup · nothing is saved</small></div>
+  <div class="tabs" id="tabs">
+    <button data-tab="library" class="on">📚 Library</button>
+    <button data-tab="editor">✏️ Editor</button>
+  </div>
+  <a class="chip-btn" href="index.html" style="text-decoration: none; margin-left: auto;">← Other mockups</a>
+</nav>
+
+<div class="wrap">
+  <!-- ===================== LIBRARY ===================== -->
+  <section class="tab on" id="tab-library">
+    <div class="mock-note">
+      <b>Your game library.</b> Games are saved in Firebase and follow your Google sign-in to any computer. <b>Players never sign in</b>: they still join with a room code and a name.
+      <ul>
+        <li><b>Import from Sheets</b> takes the .json your Apps Script makes, so the Sheet keeps working while you switch over.</li>
+        <li><b>Share</b> offers both options: <b>send a copy</b> (they get their own, separate game) or <b>invite editors</b> by Google email (you both edit the same game, live).</li>
+        <li><b>Host this game</b> makes a room with it already loaded.</li>
+      </ul>
+    </div>
+    <div class="card signin">
+      <span class="av" style="--h: 30;">J</span>
+      <div><b>Signed in with Google</b><div class="muted small">you@gmail.com · rooms you made before signing in are still yours</div></div>
+      <button class="btn ghost sm" style="margin-left: auto;" onclick="toast('Mockup: signs out of the builder only')">Sign out</button>
+    </div>
+    <div class="row between">
+      <div class="row" id="libFilter">
+        <button class="chip-btn" data-f="all" style="background: var(--gold); color: #1b1300;">All</button>
+        <button class="chip-btn" data-f="mine">Mine</button>
+        <button class="chip-btn" data-f="shared">Shared with me</button>
+      </div>
+      <div class="row">
+        <label class="btn"><input type="file" accept=".json" hidden onchange="toast('Mockup: would import ' + this.files[0].name + ' as a new game')" />⬆ Import from Sheets (.json)</label>
+        <button class="btn primary" onclick="newGame()">＋ New game</button>
+      </div>
+    </div>
+    <div class="lib-grid" id="libGrid"></div>
+  </section>
+
+  <!-- ===================== EDITOR ===================== -->
+  <section class="tab" id="tab-editor">
+    <div class="mock-note">
+      <b>Editor.</b> Rounds on the left (drag ⠿ to reorder), the form in the middle, and a <b>live preview</b> of the Big Screen or phone on the right that updates as you type.
+      <ul>
+        <li><b>Problems are caught as you type</b> (missing answers, broken links, empty board squares). Click a problem to jump to it. A game with problems can still be saved, but the Host button warns you.</li>
+        <li><b>Media check:</b> paste a link and see a thumbnail right away. YouTube links show whether they're set as video (picture shown) or music (picture hidden).</li>
+        <li><b>Editing together:</b> you can see who else is in the game. A blue frame shows the square or question someone else is editing ("Sam is editing"). Changes save on their own.</li>
+        <li>Try it: pick <b>Christmas Jeopardy</b> to see the board grid, or add a round with the buttons under the list.</li>
+      </ul>
+    </div>
+    <div class="ed-top">
+      <button class="btn ghost sm" onclick="showTab('library')">← Library</button>
+      <input class="title" id="gameTitle" type="text" />
+      <span class="pill ok" id="saveState">✓ Saved</span>
+      <div class="editors" title="People editing this game"><span class="av" style="--h: 30;">J</span><span class="av" style="--h: 210;">S</span></div>
+      <span class="muted small">Sam is here</span>
+      <div class="row" style="margin-left: auto;">
+        <select id="modeSel" style="width: auto;"><option value="friends">😈 Friends mode</option><option value="family">👼 Family mode</option></select>
+        <button class="btn" onclick="openShare()">👥 Share</button>
+        <button class="btn" onclick="toast('Mockup: downloads the game as cartridge .json')">⬇ .json</button>
+        <button class="btn primary" onclick="hostGame()">▶ Host this game</button>
+      </div>
+    </div>
+    <div class="ed">
+      <div>
+        <div class="rounds" id="roundList"></div>
+        <div class="add-menu">
+          <button class="btn sm" onclick="addRound('trivia')">＋ 🧠 Trivia</button>
+          <button class="btn sm" onclick="addRound('jeopardy')">＋ 🎯 Board</button>
+          <button class="btn sm" onclick="addRound('draw')">＋ 🎨 Draw</button>
+          <button class="btn sm" onclick="addRound('sprint')">＋ 🏃 Sprint</button>
+          <button class="btn sm" onclick="addRound('connections')">＋ 🧩 Connections</button>
+        </div>
+        <div class="issues" id="issues"></div>
+      </div>
+      <div class="card" id="formPane"></div>
+      <div class="preview">
+        <div class="card">
+          <div class="panel-h"><b>Live preview</b><span class="muted small" id="pvWhat"></span></div>
+          <div class="pv-tabs" id="pvTabs"><button class="btn sm on" data-v="screen">📺 Big Screen</button><button class="btn sm" data-v="phone">📱 Phone</button></div>
+          <div id="pvBox"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="modal-bg" id="shareModal">
+  <div class="modal">
+    <div class="row between"><h2>Share "<span id="shareName"></span>"</h2><button class="btn ghost sm" onclick="closeShare()">✕</button></div>
+    <div class="share-opt">
+      <h4>📤 Send a copy</h4>
+      <p class="muted small" style="margin: 0;">Anyone with the link gets their <b>own copy</b> in their library. Their changes never touch your game.</p>
+      <div class="share-link"><input type="text" readonly value="https://your-site.github.io/#/builder/copy/7HQ2-XK9P" /><button class="btn sm" onclick="toast('Link copied')">Copy</button><button class="btn sm ghost" onclick="toast('Mockup: makes a new link; the old one stops working')">New link</button></div>
+    </div>
+    <div class="share-opt">
+      <h4>✏️ Edit together</h4>
+      <p class="muted small" style="margin: 0;">Editors sign in with Google and edit <b>this</b> game with you, live. They can't delete it or remove you.</p>
+      <div class="share-link"><input type="text" id="inviteEmail" placeholder="co-host@gmail.com" /><button class="btn sm primary" onclick="invite()">Invite</button></div>
+      <div class="ed-list" id="edList"></div>
+    </div>
+  </div>
+</div>
+<div class="toastx" id="toastx"></div>
+
+<script>
+/* =========================================================
+   SAMPLE DATA (shape matches the real cartridge format)
+   ========================================================= */
+const LIB = [
+  { id: "g1", cover: "🎄", title: "The Christmas Spectacle 2026", rounds: 6, updated: "Edited 2 min ago", owner: "me", editors: ["Sam"], open: true },
+  { id: "g2", cover: "🥂", title: "New Year's Eve Quiz", rounds: 4, updated: "Edited last week", owner: "me", editors: [] },
+  { id: "g3", cover: "🏢", title: "Office Holiday Party (Family)", rounds: 5, updated: "Edited Nov 30", owner: "me", editors: ["Priya", "Marcus"], family: true },
+  { id: "g4", cover: "🎃", title: "Halloween Spooktacular", rounds: 5, updated: "Shared by Sam · Oct 20", owner: "Sam", editors: ["me"] }
+];
+
+const game = {
+  title: "The Christmas Spectacle 2026",
+  rounds: [
+    { id: "r1", type: "trivia", icon: "🎄", title: "Christmas Trivia", subtitle: "Warm-up round", description: "Type your answer on your phone. Spelling doesn't need to be perfect.", rules: ["⏱ 30 seconds | per question", "🎯 Exact answers | full points"], familySafe: true,
+      items: [
+        { prompt: "What is the name of the Grinch's dog?", answers: ["Max"], aliases: [], points: 10, seconds: 30, familySafe: true, image: "", video: "", audio: "", videoStart: "", videoEnd: "", hostNote: "" },
+        { prompt: "Name this Christmas song", answers: ["Last Christmas"], aliases: ["Wham Last Christmas"], points: 10, seconds: 20, familySafe: true, image: "", video: "", audio: "https://youtu.be/E8gmARGvPlI", videoStart: "0:45", videoEnd: "0:55", hostNote: "" },
+        { prompt: "In 'Elf', what city does Buddy travel to?", answers: ["New York"], aliases: ["NYC", "New York City"], points: 10, seconds: 30, familySafe: true, image: "https://images.unsplash.com/photo-1512389142860-9c449e58a543?w=640", video: "", audio: "", videoStart: "", videoEnd: "", hostNote: "" },
+        { prompt: "", answers: [], aliases: [], points: 10, seconds: 30, familySafe: true, image: "", video: "", audio: "", videoStart: "", videoEnd: "", hostNote: "" }
+      ] },
+    { id: "r2", type: "jeopardy", icon: "🎯", title: "Christmas Jeopardy", subtitle: "", description: "Buzz in on your phone. Wrong answers lose points.", rules: [], familySafe: true,
+      columns: [
+        { category: "Holiday Movies", clues: [
+          { value: 100, clue: "Buddy's four food groups: candy, candy canes, candy corns and this.", answer: "Syrup", video: "https://www.youtube.com/watch?v=M7lc1UVf-VE", image: "", audio: "", dailyDouble: false },
+          { value: 200, clue: "Kevin's family flies to this city without him.", answer: "Paris", image: "", video: "", audio: "", dailyDouble: false },
+          { value: 300, clue: "The bus driver in The Polar Express is played by this actor.", answer: "Tom Hanks", image: "", video: "", audio: "", dailyDouble: true },
+          { value: 400, clue: "", answer: "", image: "", video: "", audio: "", dailyDouble: false } ] },
+        { category: "Christmas Tunes", clues: [
+          { value: 100, clue: "Name this song.", answer: "Jingle Bell Rock", audio: "https://youtu.be/itcMLwMEeMQ", image: "", video: "", dailyDouble: false },
+          { value: 200, clue: "Mariah Carey's 1994 hit.", answer: "All I Want for Christmas Is You", image: "", video: "", audio: "", dailyDouble: false },
+          { value: 300, clue: "Bing Crosby dreams of this.", answer: "A White Christmas", image: "", video: "", audio: "", dailyDouble: false },
+          { value: 400, clue: "Rudolph's song was written for this department store.", answer: "Montgomery Ward", image: "", video: "", audio: "", dailyDouble: false } ] },
+        { category: "Food & Drink", clues: [
+          { value: 100, clue: "Eggnog is traditionally topped with this spice.", answer: "Nutmeg", image: "", video: "", audio: "", dailyDouble: false },
+          { value: 200, clue: "This house is made from gingerbread.", answer: "Gingerbread house", image: "https://images.unsplash.com/photo-1607920591413-4ec007e70023?w=640", video: "", audio: "", dailyDouble: false },
+          { value: 300, clue: "Germany's Christmas bread with dried fruit.", answer: "Stollen", image: "", video: "", audio: "", dailyDouble: false },
+          { value: 400, clue: "The British 'pudding' is set on fire with this.", answer: "Brandy", image: "", video: "", audio: "", dailyDouble: false } ] },
+        { category: "Santa Lore", clues: [
+          { value: 100, clue: "The reindeer with the red nose.", answer: "Rudolph", image: "", video: "", audio: "", dailyDouble: false },
+          { value: 200, clue: "Santa's home.", answer: "The North Pole", image: "", video: "", audio: "", dailyDouble: false },
+          { value: 300, clue: "Saint Nicholas was a bishop in this modern country.", answer: "Turkey", image: "", video: "", audio: "", dailyDouble: false },
+          { value: 400, clue: "Clement Clarke Moore's 1823 poem.", answer: "A Visit from St. Nicholas", image: "", video: "", audio: "", dailyDouble: false } ] }
+      ],
+      final: { category: "Christmas Around the World", clue: "In this country, people eat KFC for Christmas dinner.", answer: "Japan" } },
+    { id: "r3", type: "draw", icon: "🎨", title: "Draw & Guess", subtitle: "", description: "One person draws, everyone else guesses.", rules: [], familySafe: true, drawSeconds: 90, prompts: ["Snowman", "Reindeer", "Gingerbread man", "Ugly sweater", "Mistletoe"] },
+    { id: "r4", type: "sprint", icon: "🏃", title: "12 Days Scavenger Hunt", subtitle: "", description: "Find it, snap it, show the host.", rules: [], familySafe: true, sprints: [{ title: "Around the house", seconds: 60, tasks: ["Something red", "A candle", "A sock"] }, { title: "Strike a pose", seconds: 45, tasks: ["Your best elf face", "A frozen snowman"] }] },
+    { id: "r5", type: "connections", icon: "🧩", title: "Christmas Connections", subtitle: "", description: "Find four groups of four.", rules: [], familySafe: true,
+      groups: [{ name: "Reindeer", words: ["Dasher", "Dancer", "Comet", "Cupid"] }, { name: "Things on a tree", words: ["Tinsel", "Star", "Lights", "Bauble"] }, { name: "Christmas films", words: ["Elf", "Jingle All the Way", "Home Alone", ""] }, { name: "", words: ["", "", "", ""] }] },
+    { id: "r6", type: "trivia", icon: "😈", title: "Obfuscated Media (Spicy)", subtitle: "Grown-ups only", description: "", rules: [], familySafe: false, items: [{ prompt: "Guess the movie from this zoomed-in still", answers: ["Bad Santa"], aliases: [], points: 15, seconds: 30, familySafe: false, image: "https://images.unsplash.com/photo-1543589077-47d81606c1bf?w=640", video: "", audio: "", videoStart: "", videoEnd: "", hostNote: "" }] }
+  ]
+};
+
+const TYPE = { trivia: ["🧠", "Trivia"], jeopardy: ["🎯", "Board"], draw: ["🎨", "Draw & Guess"], sprint: ["🏃", "Sprint"], connections: ["🧩", "Connections"] };
+const GROUP_COLORS = ["#f9df6d", "#a0c35a", "#b0c4ef", "#ba81c5"];
+let sel = { round: "r1", item: 0, cell: null, pv: "screen" };
+let editors = [{ name: "Sam", email: "sam@gmail.com" }];
+
+/* =========================================================
+   HELPERS
+   ========================================================= */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ytId = (u) => { const m = String(u || "").match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : null; };
+function toast(msg) { const t = $("toastx"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 2200); }
+function round() { return game.rounds.find(r => r.id === sel.round); }
+function markSaving() { const s = $("saveState"); s.className = "pill warn"; s.textContent = "Saving…"; clearTimeout(s._h); s._h = setTimeout(() => { s.className = "pill ok"; s.textContent = "✓ Saved"; }, 700); }
+function showTab(t) { document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t)); document.querySelectorAll(".tab").forEach(s => s.classList.toggle("on", s.id === "tab-" + t)); if (t === "editor") renderEditor(); }
+$("tabs").onclick = (e) => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); };
+
+/* =========================================================
+   VALIDATION: the same checks the real builder would run
+   ========================================================= */
+function issuesFor(r) {
+  const out = [];
+  const add = (msg, jump, warn) => out.push({ msg, jump, warn });
+  if (!r.title.trim()) add("Round has no title", {});
+  if (r.type === "trivia") {
+    if (!r.items.length) add("No questions yet", {});
+    r.items.forEach((q, i) => {
+      if (!q.prompt.trim() && !q.image && !q.video && !q.audio) add(`Q${i + 1}: no question text or media`, { item: i });
+      if (!q.answers.length) add(`Q${i + 1}: no answer`, { item: i });
+      if ((q.video && !ytId(q.video) && !/\.(mp4|webm)(\?|$)/i.test(q.video)) || (q.audio && !ytId(q.audio) && !/\.(mp3|m4a|ogg|wav)(\?|$)/i.test(q.audio))) add(`Q${i + 1}: clip link isn't YouTube or a media file`, { item: i });
+    });
+  }
+  if (r.type === "jeopardy") {
+    r.columns.forEach((c, ci) => {
+      if (!c.category.trim()) add(`Column ${ci + 1}: no category`, { cell: [ci, 0] });
+      c.clues.forEach((cl, ri) => { if (!cl.clue.trim() || !cl.answer.trim()) add(`${c.category || "Column " + (ci + 1)} $${cl.value}: ${!cl.clue.trim() ? "no clue" : "no answer"}`, { cell: [ci, ri] }); });
+    });
+    if (!r.final.clue.trim()) add("Final Jeopardy has no clue", { cell: "final" }, true);
+  }
+  if (r.type === "draw" && r.prompts.filter(Boolean).length < 3) add("Add at least 3 drawing prompts", {}, true);
+  if (r.type === "sprint") r.sprints.forEach((s, i) => { if (!s.tasks.filter(Boolean).length) add(`Sprint ${i + 1}: no tasks`, {}); });
+  if (r.type === "connections") r.groups.forEach((g, i) => {
+    if (!g.name.trim()) add(`Group ${i + 1}: no name`, {});
+    const n = g.words.filter(w => w.trim()).length; if (n < 4) add(`Group ${i + 1}: ${n} of 4 words`, {});
+  });
+  return out;
+}
+
+/* =========================================================
+   LIBRARY
+   ========================================================= */
+let libFilter = "all";
+function renderLibrary() {
+  const list = LIB.filter(g => libFilter === "all" || (libFilter === "mine" ? g.owner === "me" : g.owner !== "me"));
+  $("libGrid").innerHTML = list.map(g => `
+    <div class="game-card" onclick="openGame('${g.id}')">
+      <div class="row between"><span class="cov">${g.cover}</span>${g.owner === "me" ? (g.editors.length ? `<span class="pill gold">✏️ ${g.editors.length} editor${g.editors.length > 1 ? "s" : ""}</span>` : "") : `<span class="pill">Shared by ${esc(g.owner)}</span>`}</div>
+      <h3>${esc(g.title)}</h3>
+      <div class="muted small">${g.rounds} rounds · ${esc(g.updated)}${g.family ? " · 👼 Family" : ""}</div>
+      <div class="acts" onclick="event.stopPropagation()">
+        <button class="btn sm primary" onclick="hostGame()">▶ Host</button>
+        <button class="btn sm" onclick="openGame('${g.id}')">✏️ Edit</button>
+        <button class="btn sm" onclick="toast('Copy made: “${esc(g.title)} (copy)”')">⧉ Duplicate</button>
+        ${g.owner === "me" ? `<button class="btn sm" onclick="openShare()">👥 Share</button>` : `<button class="btn sm" onclick="toast('Mockup: leaves this shared game')">Leave</button>`}
+      </div>
+    </div>`).join("") + `
+    <div class="game-card new-card" onclick="newGame()"><div><div style="font-size: 30px;">＋</div><b>New game</b><div class="muted small">Start empty, or from a template</div></div></div>`;
+}
+$("libFilter").onclick = (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  libFilter = b.dataset.f;
+  [...$("libFilter").children].forEach(x => { const on = x === b; x.style.background = on ? "var(--gold)" : ""; x.style.color = on ? "#1b1300" : ""; });
+  renderLibrary();
+};
+function openGame() { showTab("editor"); }
+function newGame() { toast("Mockup: opens an empty game. Here's the sample instead."); showTab("editor"); }
+function hostGame() {
+  const n = game.rounds.reduce((a, r) => a + issuesFor(r).filter(i => !i.warn).length, 0);
+  toast(n ? `⚠ ${n} problem${n > 1 ? "s" : ""} to fix first, or host anyway` : "Mockup: creates a room with this game loaded");
+}
+
+/* =========================================================
+   EDITOR: rounds list
+   ========================================================= */
+function renderRounds() {
+  const mode = $("modeSel").value;
+  $("roundList").innerHTML = game.rounds.map((r, i) => {
+    const iss = issuesFor(r).filter(x => !x.warn).length;
+    const hidden = mode === "family" && !r.familySafe;
+    const count = r.type === "trivia" ? `${r.items.length} questions` : r.type === "jeopardy" ? `${r.columns.length} × ${r.columns[0] ? r.columns[0].clues.length : 0} + Final` : r.type === "draw" ? `${r.prompts.length} prompts` : r.type === "sprint" ? `${r.sprints.length} sprints` : `${r.groups.length} groups`;
+    return `<div class="rnd ${r.id === sel.round ? "on" : ""}" draggable="true" data-id="${r.id}" style="${hidden ? "opacity: .45;" : ""}">
+      <span class="grip">⠿</span><span class="ic">${r.icon || TYPE[r.type][0]}</span>
+      <div><b>${i + 1}. ${esc(r.title || "Untitled round")}</b><small>${TYPE[r.type][1]} · ${count}${!r.familySafe ? " · 😈" : ""}${hidden ? " · hidden in Family" : ""}</small></div>
+      ${iss ? `<span class="pill bad">${iss}</span>` : `<span class="pill ok">✓</span>`}
+    </div>`;
+  }).join("");
+  $("roundList").querySelectorAll(".rnd").forEach(el => {
+    el.onclick = () => { sel = { ...sel, round: el.dataset.id, item: 0, cell: null }; renderEditor(); };
+    el.ondragstart = (e) => { el.classList.add("dragging"); e.dataTransfer.setData("text/plain", el.dataset.id); };
+    el.ondragend = () => el.classList.remove("dragging");
+    el.ondragover = (e) => e.preventDefault();
+    el.ondrop = (e) => {
+      e.preventDefault();
+      const from = game.rounds.findIndex(r => r.id === e.dataTransfer.getData("text/plain"));
+      const to = game.rounds.findIndex(r => r.id === el.dataset.id);
+      if (from < 0 || from === to) return;
+      const [m] = game.rounds.splice(from, 1); game.rounds.splice(to, 0, m);
+      markSaving(); renderRounds();
+    };
+  });
+  const iss = issuesFor(round());
+  $("issues").innerHTML = iss.length ? `<p class="muted small" style="margin: 6px 0 0;">Problems in this round</p>` + iss.map((x, i) => `<div class="issue ${x.warn ? "warn" : ""}" data-i="${i}">${x.warn ? "⚠" : "✕"} ${esc(x.msg)}</div>`).join("") : `<p class="muted small" style="margin-top: 8px;">✓ No problems in this round</p>`;
+  $("issues").querySelectorAll(".issue").forEach(el => el.onclick = () => {
+    const j = iss[Number(el.dataset.i)].jump;
+    if (j.item !== undefined) sel.item = j.item;
+    if (j.cell !== undefined) sel.cell = j.cell;
+    renderForm(); renderPreview();
+  });
+}
+
+function addRound(type) {
+  const id = "r" + Date.now();
+  const base = { id, type, icon: TYPE[type][0], title: "", subtitle: "", description: "", rules: [], familySafe: true };
+  const r = type === "trivia" ? { ...base, items: [blankQ()] }
+    : type === "jeopardy" ? { ...base, columns: [0, 1, 2, 3, 4].map(() => ({ category: "", clues: [100, 200, 300, 400, 500].map(v => ({ value: v, clue: "", answer: "", image: "", video: "", audio: "", dailyDouble: false })) })), final: { category: "", clue: "", answer: "" } }
+    : type === "draw" ? { ...base, drawSeconds: 90, prompts: [] }
+    : type === "sprint" ? { ...base, sprints: [{ title: "", seconds: 60, tasks: [] }] }
+    : { ...base, groups: [0, 1, 2, 3].map(() => ({ name: "", words: ["", "", "", ""] })) };
+  game.rounds.push(r);
+  sel = { ...sel, round: id, item: 0, cell: null };
+  markSaving(); renderEditor();
+}
+function blankQ() { return { prompt: "", answers: [], aliases: [], points: 10, seconds: 30, familySafe: true, image: "", video: "", audio: "", videoStart: "", videoEnd: "", hostNote: "" }; }
+
+/* =========================================================
+   EDITOR: forms
+   ========================================================= */
+function field(label, path, val, opts = {}) {
+  const tag = opts.area ? "textarea" : "input";
+  return `<label class="f">${label}</label><${tag} ${opts.area ? "" : `type="${opts.type || "text"}"`} data-p="${path}" ${opts.ph ? `placeholder="${esc(opts.ph)}"` : ""} ${tag === "input" ? `value="${esc(val)}"` : ""}>${tag === "textarea" ? esc(val) : ""}${tag === "textarea" ? "</textarea>" : ""}`;
+}
+function toggle(label, path, on) { return `<span class="toggle ${on ? "on" : ""}" data-t="${path}"><i></i>${label}</span>`; }
+function chips(label, path, list, ph) {
+  return `<label class="f">${label}</label><div class="chips" data-c="${path}">${list.map((w, i) => `<span>${esc(w)}<button data-x="${i}" title="Remove">✕</button></span>`).join("")}<input type="text" placeholder="${esc(ph)}" /></div>`;
+}
+function mediaBlock(obj, path) {
+  const kind = obj.video ? "video" : obj.audio ? "audio" : obj.image ? "image" : (obj._kind || "image");
+  const url = obj[kind] || "";
+  const id = ytId(url);
+  let check = "";
+  if (url) {
+    if (kind === "image") check = `<img src="${esc(url)}" onerror="this.replaceWith(Object.assign(document.createElement('span'), { className: 'pill bad', textContent: 'Picture didn\\'t load' }))" /><span class="muted small">Picture shows on the Big Screen <b>and</b> phones.</span>`;
+    else if (id) check = `<img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" /><div><span class="pill ok">✓ YouTube clip</span><div class="muted small">${kind === "audio" ? "🎵 Music: the picture is hidden behind a music visual." : "🎬 Video: the picture shows."} Host presses Play. Big Screen only.</div></div>`;
+    else check = `<span class="pill bad">✕ Not a YouTube link or media file</span>`;
+  }
+  return `
+    <label class="f">Picture or clip</label>
+    <div class="media-tabs" data-mk="${path}">
+      ${[["image", "📷 Picture / GIF"], ["video", "🎬 Video"], ["audio", "🎵 Music"]].map(([k, l]) => `<button class="btn sm ${k === kind ? "on" : ""}" data-k="${k}">${l}</button>`).join("")}
+    </div>
+    <input type="url" data-p="${path}.${kind}" value="${esc(url)}" placeholder="${kind === "image" ? "https://…/picture.jpg or a Giphy link" : "https://youtu.be/…"}" />
+    ${kind !== "image" ? `<div class="grid2"><div>${field("Start at", path + ".videoStart", obj.videoStart || "", { ph: "0:45" })}</div><div>${field("Stop at", path + ".videoEnd", obj.videoEnd || "", { ph: "0:55" })}</div></div>` : ""}
+    ${check ? `<div class="media-check">${check}</div>` : ""}`;
+}
+
+function roundCardFields(r) {
+  return `
+    <div class="sec" style="margin-top: 0; padding-top: 0; border-top: 0;">
+      <h3>Round card</h3>
+      <div class="grid3" style="grid-template-columns: 70px 1fr 1fr;">
+        <div>${field("Icon", "icon", r.icon)}</div><div>${field("Title", "title", r.title, { ph: "e.g. Carol Countdown" })}</div><div>${field("Subtitle", "subtitle", r.subtitle, { ph: "optional" })}</div>
+      </div>
+      ${field("Description (Big Screen and phones)", "description", r.description, { area: true, ph: "What players do in this round" })}
+      ${field("Rules: one per line, “emoji text | small print”", "rulesText", r.rules.join("\n"), { area: true, ph: "⏱ 30 seconds | per question" })}
+      <div class="row" style="margin-top: 10px;">${toggle("Family-safe round", "familySafe", r.familySafe)}</div>
+    </div>`;
+}
+
+function renderForm() {
+  const r = round();
+  let body = "";
+  if (r.type === "trivia") {
+    const q = r.items[sel.item] || r.items[0];
+    body = `
+      <div class="sec"><h3>Questions</h3>
+        <div class="qlist">${r.items.map((it, i) => {
+          const bad = !it.answers.length || (!it.prompt && !it.image && !it.audio && !it.video);
+          const media = it.video ? "🎬" : it.audio ? "🎵" : it.image ? "📷" : "";
+          return `<div class="q ${i === sel.item ? "on" : ""}" data-q="${i}" style="position: relative;"><span class="n">${i + 1}</span><span class="t">${esc(it.prompt || "(no question text)")}</span><span>${media} ${!it.familySafe ? "😈" : ""} ${bad ? `<span class="pill bad">!</span>` : ""}</span>${i === 2 ? `<div class="lock"><span>Sam is editing</span></div>` : ""}</div>`;
+        }).join("")}</div>
+        <div class="row" style="margin-top: 6px;"><button class="btn sm" id="addQ">＋ Question</button><button class="btn sm ghost" id="dupQ">⧉ Duplicate</button><button class="btn sm ghost danger" id="delQ">🗑 Delete</button></div>
+      </div>
+      ${q ? `<div class="sec"><h3>Question ${sel.item + 1}</h3>
+        ${field("Question", `items.${sel.item}.prompt`, q.prompt, { area: true, ph: "Leave empty to say “Look at the big screen!”" })}
+        ${chips("Accepted answers (press Enter after each)", `items.${sel.item}.answers`, q.answers, "Type an answer…")}
+        ${chips("Also accept (spellings, nicknames)", `items.${sel.item}.aliases`, q.aliases, "e.g. NYC")}
+        <div class="grid3"><div>${field("Points", `items.${sel.item}.points`, q.points, { type: "number" })}</div><div>${field("Timer (seconds, 0 = none)", `items.${sel.item}.seconds`, q.seconds, { type: "number" })}</div><div><label class="f">&nbsp;</label>${toggle("Family-safe", `items.${sel.item}.familySafe`, q.familySafe)}</div></div>
+        ${mediaBlock(q, `items.${sel.item}`)}
+        ${field("Host note (only you see this)", `items.${sel.item}.hostNote`, q.hostNote, { ph: "e.g. pause after the chorus" })}
+      </div>` : ""}`;
+  }
+  if (r.type === "jeopardy") {
+    const cols = r.columns.length, rows = r.columns[0] ? r.columns[0].clues.length : 0;
+    let grid = r.columns.map((c, ci) => `<div class="jcat"><input type="text" data-p="columns.${ci}.category" value="${esc(c.category)}" placeholder="Category" /></div>`).join("");
+    for (let ri = 0; ri < rows; ri++) for (let ci = 0; ci < cols; ci++) {
+      const cl = r.columns[ci].clues[ri];
+      const on = Array.isArray(sel.cell) && sel.cell[0] === ci && sel.cell[1] === ri;
+      const tags = `${cl.dailyDouble ? "★" : ""}${cl.video ? "🎬" : cl.audio ? "🎵" : cl.image ? "📷" : ""}`;
+      grid += `<div class="jcell ${on ? "on" : ""} ${!cl.clue || !cl.answer ? "empty" : ""}" data-cell="${ci},${ri}"><span class="v">$${cl.value}</span><span class="c">${esc(cl.clue || "Empty square")}</span>${cl.answer ? `<span class="a">${esc(cl.answer)}</span>` : ""}<span class="tags">${tags}</span>${ci === 1 && ri === 2 ? `<div class="lock"><span>Sam</span></div>` : ""}</div>`;
+    }
+    let cellForm = `<p class="muted small" style="margin-top: 10px;">Click a square to edit it. Type straight into the category boxes.</p>`;
+    if (Array.isArray(sel.cell)) {
+      const [ci, ri] = sel.cell, cl = r.columns[ci].clues[ri], p = `columns.${ci}.clues.${ri}`;
+      cellForm = `<div class="sec"><h3>${esc(r.columns[ci].category || "Column " + (ci + 1))} · $${cl.value}</h3>
+        ${field("Clue (what the host reads)", p + ".clue", cl.clue, { area: true })}
+        <div class="grid2"><div>${field("Correct answer (host only)", p + ".answer", cl.answer)}</div><div>${field("Value", p + ".value", cl.value, { type: "number" })}</div></div>
+        <div class="row" style="margin-top: 10px;">${toggle("★ Daily Double", p + ".dailyDouble", cl.dailyDouble)}</div>
+        ${mediaBlock(cl, p)}</div>`;
+    } else if (sel.cell === "final") {
+      cellForm = `<div class="sec"><h3>Final Jeopardy</h3>${field("Category", "final.category", r.final.category)}${field("Clue", "final.clue", r.final.clue, { area: true })}${field("Answer", "final.answer", r.final.answer)}</div>`;
+    }
+    body = `
+      <div class="sec"><div class="panel-h"><h3 style="margin: 0;">Board</h3><div class="row"><button class="btn sm" id="addCol">＋ Category</button><button class="btn sm" id="addRow">＋ Row</button><button class="btn sm ${sel.cell === "final" ? "primary" : ""}" id="finalBtn">🌟 Final Jeopardy</button></div></div>
+        <div class="jgrid" style="grid-template-columns: repeat(${cols}, minmax(120px, 1fr));">${grid}</div>
+      </div>${cellForm}`;
+  }
+  if (r.type === "draw") {
+    body = `<div class="sec"><h3>Drawing</h3>${field("Seconds per drawing", "drawSeconds", r.drawSeconds, { type: "number" })}${chips("Things to draw (press Enter after each)", "prompts", r.prompts, "e.g. Snowman")}</div>`;
+  }
+  if (r.type === "sprint") {
+    body = r.sprints.map((s, i) => `<div class="sec"><h3>Sprint ${i + 1}</h3><div class="grid2"><div>${field("Name", `sprints.${i}.title`, s.title)}</div><div>${field("Seconds", `sprints.${i}.seconds`, s.seconds, { type: "number" })}</div></div>${chips("Tasks", `sprints.${i}.tasks`, s.tasks, "e.g. Something red")}</div>`).join("") + `<button class="btn sm" id="addSprint" style="margin-top: 10px;">＋ Sprint</button>`;
+  }
+  if (r.type === "connections") {
+    body = `<div class="sec"><h3>Groups (easiest first)</h3>${r.groups.map((g, gi) => `<div class="cgroup"><input type="text" data-p="groups.${gi}.name" value="${esc(g.name)}" placeholder="Group ${gi + 1} name" style="background: ${GROUP_COLORS[gi]}; color: #1b1300; font-weight: 800;" />${g.words.map((w, wi) => `<input type="text" data-p="groups.${gi}.words.${wi}" value="${esc(w)}" placeholder="Word" />`).join("")}</div>`).join("")}<p class="muted small">Phones shuffle all 16 words. Players find the four groups.</p></div>`;
+  }
+  $("formPane").innerHTML = `<div class="panel-h"><h2>${r.icon || ""} ${esc(r.title || "Untitled round")}</h2><span class="pill">${TYPE[r.type][1]}</span></div>${roundCardFields(r)}${body}`;
+  wireForm();
+}
+
+function getAt(obj, path) { return path.split(".").reduce((o, k) => (o == null ? o : o[k]), obj); }
+function setAt(obj, path, v) { const ks = path.split("."); const last = ks.pop(); const o = ks.reduce((o, k) => o[k], obj); o[last] = v; }
+
+function wireForm() {
+  const r = round();
+  const pane = $("formPane");
+  pane.querySelectorAll("[data-p]").forEach(el => el.oninput = () => {
+    const p = el.dataset.p;
+    if (p === "rulesText") r.rules = el.value.split("\n").map(s => s.trim()).filter(Boolean);
+    else { const cur = getAt(r, p); setAt(r, p, typeof cur === "number" ? Number(el.value) || 0 : el.value); }
+    markSaving(); renderRounds(); renderPreview();
+    if (el.closest(".jgrid") === null && /\.(video|audio|image)$/.test(p)) { clearTimeout(el._h); el._h = setTimeout(() => { const pos = el.selectionStart; renderForm(); const again = pane.querySelector(`[data-p="${p}"]`); if (again) { again.focus(); again.setSelectionRange(pos, pos); } }, 400); }
+  });
+  pane.querySelectorAll("[data-t]").forEach(el => el.onclick = () => { const v = !getAt(r, el.dataset.t); setAt(r, el.dataset.t, v); markSaving(); renderEditor(); });
+  pane.querySelectorAll("[data-c]").forEach(box => {
+    const path = box.dataset.c, list = getAt(r, path);
+    const inp = box.querySelector("input");
+    inp.onkeydown = (e) => { if ((e.key === "Enter" || e.key === ",") && inp.value.trim()) { e.preventDefault(); list.push(inp.value.trim()); markSaving(); renderEditor(); const again = $("formPane").querySelector(`[data-c="${path}"] input`); if (again) again.focus(); } };
+    box.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { list.splice(Number(b.dataset.x), 1); markSaving(); renderEditor(); });
+  });
+  pane.querySelectorAll("[data-mk]").forEach(tabs => tabs.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const obj = getAt(r, tabs.dataset.mk); const url = obj.image || obj.video || obj.audio || "";
+    obj.image = obj.video = obj.audio = ""; obj._kind = b.dataset.k; if (url) obj[b.dataset.k] = url;
+    markSaving(); renderEditor();
+  }));
+  pane.querySelectorAll("[data-q]").forEach(el => el.onclick = () => { sel.item = Number(el.dataset.q); renderForm(); renderPreview(); });
+  pane.querySelectorAll("[data-cell]").forEach(el => el.onclick = () => { sel.cell = el.dataset.cell.split(",").map(Number); renderForm(); renderPreview(); });
+  const on = (id, fn) => { const b = $(id); if (b) b.onclick = () => { fn(); markSaving(); renderEditor(); }; };
+  on("addQ", () => { r.items.push(blankQ()); sel.item = r.items.length - 1; });
+  on("dupQ", () => { r.items.splice(sel.item + 1, 0, JSON.parse(JSON.stringify(r.items[sel.item]))); sel.item++; });
+  on("delQ", () => { if (r.items.length > 1) { r.items.splice(sel.item, 1); sel.item = Math.max(0, sel.item - 1); } });
+  on("addCol", () => { const vals = r.columns[0].clues.map(c => c.value); r.columns.push({ category: "", clues: vals.map(v => ({ value: v, clue: "", answer: "", image: "", video: "", audio: "", dailyDouble: false })) }); });
+  on("addRow", () => { const v = (r.columns[0].clues.at(-1)?.value || 0) + 100; r.columns.forEach(c => c.clues.push({ value: v, clue: "", answer: "", image: "", video: "", audio: "", dailyDouble: false })); });
+  on("finalBtn", () => { sel.cell = "final"; });
+  on("addSprint", () => { r.sprints.push({ title: "", seconds: 60, tasks: [] }); });
+}
+
+/* =========================================================
+   LIVE PREVIEW
+   ========================================================= */
+function mediaPreview(obj) {
+  const id = ytId(obj.video || obj.audio);
+  if (obj.audio && id) return `<div class="med" style="background: radial-gradient(circle, rgba(244,195,90,.35), transparent 70%), #0d0d14;"><div class="mv">🎵</div></div>`;
+  if (obj.video && id) return `<div class="med"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" /></div>`;
+  if (obj.image) return `<div class="med"><img src="${esc(obj.image)}" /></div>`;
+  return "";
+}
+function renderPreview() {
+  const r = round();
+  let what = "Round card", screen = "", phone = "";
+  const card = () => `<div class="in"><div class="kick">Up next</div><div class="medal">${r.icon || TYPE[r.type][0]}</div><div class="ttl">${esc(r.title || "Untitled round")}</div>${r.subtitle ? `<div class="sub">${esc(r.subtitle)}</div>` : ""}${r.description ? `<div class="desc">${esc(r.description)}</div>` : ""}${r.rules.length ? `<div class="rules">${r.rules.slice(0, 4).map(x => { const [a, b] = x.split("|"); return `<div>${esc(a.trim())}${b ? `<small>${esc(b.trim())}</small>` : ""}</div>`; }).join("")}</div>` : ""}</div>`;
+  if (r.type === "trivia" && r.items[sel.item]) {
+    const q = r.items[sel.item];
+    what = `Question ${sel.item + 1}`;
+    screen = `<div class="qh"><span>${esc(r.title)} · Question ${sel.item + 1} of ${r.items.length}</span><span class="g">Worth ${q.points} pts</span></div><div class="in" style="padding-top: 9cqi;"><div class="qp">${esc(q.prompt || "Look at the big screen!")}</div>${mediaPreview(q)}</div>`;
+    phone = `<div class="ph small"><b>${esc(r.title)}</b> · Q${sel.item + 1} of ${r.items.length}</div><div class="pq">${esc(q.prompt || "Look at the big screen!")}</div>${q.image ? `<div class="pi"><img src="${esc(q.image)}" /></div>` : (q.video || q.audio) ? `<div class="ph small muted">🎬 Clip plays on the big screen</div>` : ""}<div class="pin">Type your answer…</div><div class="pbtn">Lock it in 🔒</div>`;
+  } else if (r.type === "jeopardy") {
+    if (Array.isArray(sel.cell)) {
+      const [ci, ri] = sel.cell, cl = r.columns[ci].clues[ri];
+      what = `${r.columns[ci].category || "Column"} $${cl.value}`;
+      screen = `<div class="in"><div class="kick">${esc(r.columns[ci].category)} · $${cl.value}${cl.dailyDouble ? " · Daily Double" : ""}</div><div class="qp">${esc(cl.clue || "(empty clue)")}</div>${mediaPreview(cl)}</div>`;
+      phone = `<div class="ph small"><b>${esc(r.columns[ci].category)}</b> · $${cl.value}</div><div class="pq">${esc(cl.clue || "(empty clue)")}</div>${cl.image ? `<div class="pi"><img src="${esc(cl.image)}" /></div>` : ""}<div class="pbtn" style="padding: 26px; font-size: 20px; border-radius: 50%; aspect-ratio: 1; display: grid; place-items: center; margin: 10px auto; width: 140px;">BUZZ</div>`;
+    } else if (sel.cell === "final") {
+      what = "Final Jeopardy";
+      screen = `<div class="in"><div class="kick">Final Jeopardy · ${esc(r.final.category)}</div><div class="qp">${esc(r.final.clue || "(empty clue)")}</div></div>`;
+      phone = `<div class="pq">Final Jeopardy</div><div class="pin">Your wager…</div><div class="pin">Your answer…</div><div class="pbtn">Lock it in 🔒</div>`;
+    } else {
+      what = "Board";
+      const cols = r.columns.length, rows = r.columns[0] ? r.columns[0].clues.length : 0;
+      let cells = r.columns.map(c => `<div class="h">${esc(c.category || "?")}</div>`).join("");
+      for (let ri = 0; ri < rows; ri++) for (let ci = 0; ci < cols; ci++) { const cl = r.columns[ci].clues[ri]; cells += `<div>$${cl.value}</div>`; }
+      screen = `<div class="board" style="grid-template-columns: repeat(${cols}, 1fr); grid-template-rows: 1.2fr repeat(${rows}, 1fr);">${cells}</div>`;
+      phone = `<div class="ph" style="text-align: center;">🎯 Watch the board on the big screen.</div>`;
+    }
+  } else if (r.type === "connections") {
+    what = "Phone puzzle";
+    screen = card();
+    const words = r.groups.flatMap(g => g.words).filter(Boolean);
+    phone = `<div class="pq">Find 4 groups of 4</div><div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;">${words.map(w => `<div class="ph" style="padding: 6px 2px; text-align: center; font-size: 9px; font-weight: 800;">${esc(w)}</div>`).join("")}</div>`;
+  } else {
+    screen = card();
+    phone = `<div class="ph"><span class="small muted">Up next</span><div class="pq">${r.icon} ${esc(r.title || "Untitled round")}</div><p class="small">${esc(r.description)}</p></div>`;
+  }
+  if (r.type === "trivia" || (r.type === "jeopardy" && sel.cell)) {} else if (!screen) screen = card();
+  $("pvWhat").textContent = what;
+  $("pvBox").innerHTML = sel.pv === "screen" ? `<div class="stage">${screen}</div><p class="muted small" style="margin: 8px 0 0;">Exactly what the Big Screen will show, in the room's theme.</p>` : `<div class="phone">${phone}</div>`;
+}
+$("pvTabs").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; sel.pv = b.dataset.v; [...$("pvTabs").children].forEach(x => x.classList.toggle("on", x === b)); renderPreview(); };
+$("modeSel").onchange = renderRounds;
+
+function renderEditor() {
+  $("gameTitle").value = game.title;
+  renderRounds(); renderForm(); renderPreview();
+}
+$("gameTitle").oninput = (e) => { game.title = e.target.value; markSaving(); };
+
+/* =========================================================
+   SHARE
+   ========================================================= */
+function renderEditors() {
+  $("edList").innerHTML = `<div><span class="av" style="--h: 30;">J</span><b>You</b><span class="pill gold">Owner</span></div>` + editors.map((e, i) => `<div><span class="av" style="--h: ${(i + 3) * 70};">${esc(e.name[0].toUpperCase())}</span><b>${esc(e.name)}</b><span class="muted small">${esc(e.email)}</span><span class="pill">Editor</span><button class="btn sm ghost danger" style="margin-left: auto;" data-rm="${i}">Remove</button></div>`).join("");
+  $("edList").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { editors.splice(Number(b.dataset.rm), 1); renderEditors(); });
+}
+function openShare() { $("shareName").textContent = game.title; renderEditors(); $("shareModal").classList.add("on"); }
+function closeShare() { $("shareModal").classList.remove("on"); }
+function invite() {
+  const v = $("inviteEmail").value.trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { toast("Enter a Google email address"); return; }
+  editors.push({ name: v.split("@")[0], email: v }); $("inviteEmail").value = "";
+  renderEditors(); toast(`Invited ${v}. It shows up in their library next time they sign in.`);
+}
+$("shareModal").onclick = (e) => { if (e.target.id === "shareModal") closeShare(); };
+
+renderLibrary();
+</script>
+</body>
+</html>

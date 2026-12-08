@@ -1,35 +1,65 @@
+/* =========================================================
+   BASE THEME TOKENS (default = Christmas Classic)
+   Built-in presets in themes.js override these. Older custom
+   .css themes that only set the original variables (--bg,
+   --panel, --tile, --accent, --highlight, --success, --text...)
+   still work: the newer tokens below fall back to those.
+   ========================================================= */
 :root {
   /* Backgrounds */
-  --bg:            #0E3B2B;
-  --panel:         #14523C;
-  --tile:          #1C6B4D;
-  --tile-used:     #0B2E22;
+  --bg:            #0A2A1F;
+  --bg-deep:       #051710;
+  --panel:         #10372A;
+  --tile:          #17513D;
+  --tile-used:     #072019;
 
   /* Brand colors */
-  --accent:        #C8102E;
-  --accent-dark:   #7E0A1E;
-  --highlight:     #F2B93B;
-  --success:       #2E9E6B;
+  --accent:        #E0303F;
+  --accent-dark:   #8E1522;
+  --accent-2:      #12895C;
+  --highlight:     #F4C35A;
+  --success:       #3CCF8E;
+  --warn:          #F5A524;
+  --danger:        #EF4F5F;
 
   /* Text */
-  --text:          #FFF4DC;
-  --text-on-light: #0E3B2B;
+  --text:          #FFF6E5;
+  --text-on-light: #1A1200;
 
   /* Type */
-  --font-display:  'Bricolage Grotesque', Arial, sans-serif;
-  --font-body:     'Bricolage Grotesque', Arial, sans-serif;
-  --font-url:      "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&display=swap";
+  --font-display:  'Fraunces', Georgia, serif;
+  --font-body:     'Manrope', system-ui, sans-serif;
+  --font-url:      "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Manrope:wght@400;500;600;700;800&display=swap";
+  --title-transform: none;
+  --title-tracking:  -0.01em;
 
   /* Shape */
-  --radius:        12px;
+  --radius:        16px;
+  --radius-sm:     10px;
+
+  /* Derived surfaces (auto-computed from the colors above) */
+  --surface:       color-mix(in srgb, var(--text) 6%, transparent);
+  --surface-2:     color-mix(in srgb, var(--text) 11%, transparent);
+  --line:          color-mix(in srgb, var(--text) 14%, transparent);
+  --muted:         color-mix(in srgb, var(--text) 64%, transparent);
+  --shadow:        0 18px 50px -18px rgba(0, 0, 0, 0.65);
+
+  /* Big-screen look */
+  --title-grad:    linear-gradient(180deg, var(--text) 10%, var(--highlight) 95%);
+  --stage-bg:
+    radial-gradient(70% 60% at 50% -10%, color-mix(in srgb, var(--accent-2) 55%, transparent), transparent 70%),
+    radial-gradient(50% 50% at 105% 110%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 70%),
+    radial-gradient(40% 40% at -5% 100%, color-mix(in srgb, var(--highlight) 12%, transparent), transparent 70%),
+    var(--bg);
+  --fx:            snow;   /* snow | sparkle | bulbs | neon | embers | bubbles | none */
 
   /* Podium */
-  --podium-1:      #F2B93B;
-  --podium-2:      #D8D8D8;
+  --podium-1:      #F4C35A;
+  --podium-2:      #D8DCE2;
   --podium-3:      #C98A4B;
 
   /* Confetti */
-  --confetti:      #C8102E, #F2B93B, #FFF4DC, #2E9E6B;
+  --confetti:      #E0303F, #F4C35A, #FFF6E5, #3CCF8E;
 
   /* Optional assets */
   --bg-image:      none;

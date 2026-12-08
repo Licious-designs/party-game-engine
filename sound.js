@@ -131,6 +131,15 @@ export async function playSound(name) {
       tone(783.99, 0.14, "triangle", 0.28, 0.24);
       tone(1046.5, 0.55, "triangle", 0.42, 0.28);
       tone(523.25, 0.55, "sine", 0.42, 0.16);
+    } else if (name === "drumroll") {
+      // Snare roll that builds, then a cymbal-ish hit
+      for (let i = 0; i < 28; i++) tone(180 + (i % 2) * 20, 0.05, "square", i * 0.065, 0.05 + i * 0.004);
+      tone(1200, 0.6, "sawtooth", 1.85, 0.12, 400);
+      tone(98, 0.5, "triangle", 1.85, 0.3);
+    } else if (name === "envelope") {
+      tone(392, 0.12, "triangle", 0, 0.2);
+      tone(523.25, 0.12, "triangle", 0.1, 0.2);
+      tone(783.99, 0.4, "sine", 0.2, 0.24);
     } else if (name === "tick") {
       tone(900, 0.04, "square", 0, 0.10);
     }
@@ -138,6 +147,14 @@ export async function playSound(name) {
 }
 
 // ---------- WAIT / HOLD BACKGROUND MUSIC ----------
+// While a clip or media file plays on the Big Screen, the hold music drops to a whisper.
+let ducked = false;
+const MUSIC_VOL = 0.45, DUCKED_VOL = 0.06;
+export function duckMusic(on) {
+  ducked = !!on;
+  if (musicAudioEl) { try { musicAudioEl.volume = ducked ? DUCKED_VOL : MUSIC_VOL; } catch (e) {} }
+}
+
 export function stopMusic() {
   currentMusicType = null;
   if (musicLoopTimer) {
@@ -161,7 +178,7 @@ export async function startMusic(type) {
   if (customHoldMusicUrl && type !== "jeopardy" && type !== "sprint") {
     const audio = new Audio(customHoldMusicUrl);
     audio.loop = true;
-    audio.volume = 0.45;
+    audio.volume = ducked ? DUCKED_VOL : MUSIC_VOL;
     try {
       await audio.play();
       if (currentMusicType !== type) { audio.pause(); return; }
@@ -174,6 +191,7 @@ export async function startMusic(type) {
   const mp3 = await tryPlayMp3(`./sounds/music-${type}.mp3`, true, 0.45);
   if (mp3) {
     if (currentMusicType !== type) { mp3.pause(); return; }
+    mp3.volume = ducked ? DUCKED_VOL : MUSIC_VOL;
     musicAudioEl = mp3;
     return;
   }
@@ -192,7 +210,7 @@ export async function startMusic(type) {
     ];
     let step = 0;
     const playStep = () => {
-      if (currentMusicType !== "jeopardy" || muted || musicMuted) return;
+      if (currentMusicType !== "jeopardy" || muted || musicMuted || ducked) return;
       const note = melody[step % melody.length];
       if (note > 0) tone(note, 0.24, "triangle", 0, 0.11);
       step++;
@@ -204,7 +222,7 @@ export async function startMusic(type) {
     const bass = [220, 220, 261.63, 293.66, 220, 220, 329.63, 293.66];
     let step = 0;
     const playStep = () => {
-      if (currentMusicType !== "sprint" || muted || musicMuted) return;
+      if (currentMusicType !== "sprint" || muted || musicMuted || ducked) return;
       const f = bass[step % bass.length];
       tone(f, 0.11, "sawtooth", 0, 0.08);
       if (step % 2 === 0) tone(880, 0.04, "square", 0, 0.05);
@@ -223,7 +241,7 @@ export async function startMusic(type) {
     ];
     let step = 0;
     const playStep = () => {
-      if (currentMusicType !== type || muted || musicMuted) return;
+      if (currentMusicType !== type || muted || musicMuted || ducked) return;
       const ch = chords[Math.floor(step / 4) % chords.length];
       const note = ch[step % 3];
       tone(note * 1.5, 0.28, "sine", 0, 0.07);

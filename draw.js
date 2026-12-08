@@ -3,6 +3,8 @@
 // ==========================================================
 
 let hostGradingIdx = null;
+let drawPlan = { key: "", picks: {}, custom: {}, seen: {} }; // host's prompt picks before drawing starts
+let lastDrawArgs = null;
 let drawClockInterval = null;
 
 function clearDrawClock() {
@@ -25,42 +27,112 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
   const artistPts = round.pointsPerCorrectGuess || 10;
   const drawSecs = round.drawSeconds || 90;
 
-  // 1. ROUND INTRO
+  // 1. ROUND INTRO: give every player one secret prompt (dealt at random, then
+  // the host can change any of them). No prompt is used twice; extras sit out.
   if (state.phase === "round_intro") {
     hostGradingIdx = null;
-    const playerCount = Object.keys(playersObj).length;
-    const notEnoughPrompts = prompts.length < playerCount;
+    lastDrawArgs = [panel, roomCode, round, roundId, roomData, h];
+    const key = `${roomCode}|${roundId}`;
+    if (drawPlan.key !== key) drawPlan = { key, picks: {}, custom: {}, seen: {} };
+    const uids = Object.keys(playersObj);
+    const nameOf = (u) => (playersObj[u] && playersObj[u].name) || "Player";
+    const pool = [...new Set(prompts.map(p => String(p || "").trim()).filter(Boolean))];
+    Object.keys(drawPlan.picks).forEach(u => { if (!playersObj[u]) { delete drawPlan.picks[u]; delete drawPlan.custom[u]; } });
+    // Deal a random unused prompt to anyone seen for the first time.
+    const used = new Set(uids.filter(u => !drawPlan.custom[u]).map(u => drawPlan.picks[u]).filter(Boolean));
+    const free = pool.filter(p => !used.has(p)).sort(() => Math.random() - 0.5);
+    uids.forEach(u => {
+      if (drawPlan.seen[u]) return;
+      drawPlan.seen[u] = true;
+      if (!drawPlan.picks[u] && free.length) drawPlan.picks[u] = free.pop();
+    });
+    // Don't redraw under the host while they're typing a prompt.
+    const a = document.activeElement;
+    if (a && panel.contains(a) && a.matches("input[data-dp]")) return;
+
+    const owner = {};
+    uids.forEach(u => { if (drawPlan.picks[u] && !drawPlan.custom[u]) owner[drawPlan.picks[u]] = u; });
+    const readyCount = () => uids.filter(u => String(drawPlan.picks[u] || "").trim()).length;
+    const unused = pool.filter(p => !owner[p]);
+    const rows = uids.map(u => {
+      const cur = drawPlan.custom[u] ? "__custom" : (drawPlan.picks[u] || "");
+      const opts = `<option value="" ${cur === "" ? "selected" : ""}>— Pick a prompt —</option>`
+        + pool.map(p => `<option value="${escapeHtml(p)}" ${cur === p ? "selected" : ""}>${escapeHtml(p)}${owner[p] && owner[p] !== u ? ` (swap with ${escapeHtml(nameOf(owner[p]))})` : ""}</option>`).join("")
+        + `<option value="__custom" ${cur === "__custom" ? "selected" : ""}>✏️ Type one…</option>`;
+      const missing = !String(drawPlan.picks[u] || "").trim();
+      return `<div class="dp-row ${missing ? "missing" : ""}" data-row="${u}">
+        <strong>${escapeHtml(nameOf(u))}</strong>
+        <select data-dpsel="${u}">${opts}</select>
+        ${drawPlan.custom[u] ? `<input type="text" data-dp="${u}" value="${escapeHtml(drawPlan.picks[u] || "")}" placeholder="Something for ${escapeHtml(nameOf(u))} to draw" maxlength="80" />` : `<span></span>`}
+      </div>`;
+    }).join("");
 
     panel.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
         <div>
           <h3 style="color: var(--highlight);">🎨 ${escapeHtml(round.title)}</h3>
-          <p class="muted">${prompts.length} unique prompts ready for ${playerCount} player(s). Default draw timer: ${drawSecs}s.</p>
-          ${notEnoughPrompts ? `<p class="error-msg" style="margin-top: 8px;">Heads up: You have ${playerCount} players but only ${prompts.length} prompts, so some will repeat.</p>` : ""}
+          <p class="muted">Each player draws one secret prompt. They're dealt at random. Change any of them below. Draw timer: ${drawSecs}s.</p>
         </div>
-        <button id="startDrawingBtn" class="btn btn-success" ${playerCount === 0 ? "disabled" : ""}>Start Drawing Phase ▶</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="dpShuffle" class="btn btn-ghost btn-sm" ${uids.length ? "" : "disabled"}>🎲 Shuffle all</button>
+          <button id="startDrawingBtn" class="btn btn-success">Start Drawing Phase ▶</button>
+        </div>
       </div>
+      ${uids.length ? `<div class="dp-list">${rows}</div>` : `<p class="muted" style="margin-top: 10px;">Waiting for players to join…</p>`}
+      <p class="small" style="margin-top: 8px;"><span id="dpCount"></span>${pool.length < uids.length ? ` · <span style="color: var(--warn);">The round has ${pool.length} prompts for ${uids.length} players, so type one for anyone left over.</span>` : ""}</p>
+      ${unused.length && uids.length ? `<p class="muted small" style="margin-top: 4px;">Not used this time: ${unused.map(escapeHtml).join(", ")}</p>` : ""}
     `;
     const btn = document.getElementById("startDrawingBtn");
-    if (btn) {
-      btn.onclick = async () => {
-        const shuffled = [...prompts].sort(() => Math.random() - 0.5);
-        const assignments = {};
-        const uids = Object.keys(playersObj);
-        for (let i = 0; i < uids.length; i++) {
-          assignments[uids[i]] = shuffled[i % shuffled.length];
-          try { await remove(ref(db, `rooms/${roomCode}/drawings/${roundId}_${uids[i]}`)); } catch (e) {}
-        }
-        await update(ref(db, `rooms/${roomCode}/state`), {
-          phase: "draw_canvas",
-          drawAssignments: assignments,
-          drawQueue: [],
-          currentDrawIndex: 0,
-          clockEndsAt: Date.now() + drawSecs * 1000,
-          acceptingAnswers: true
-        });
+    const syncReady = () => {
+      const n = readyCount();
+      const all = uids.length > 0 && n === uids.length;
+      btn.disabled = !all;
+      btn.title = all ? "" : "Every player needs a prompt first";
+      const c = document.getElementById("dpCount");
+      if (c) c.innerHTML = uids.length ? (all ? `✓ All ${uids.length} players have a prompt` : `<b style="color: var(--warn);">${uids.length - n} still need${uids.length - n === 1 ? "s" : ""} a prompt</b>`) : "";
+    };
+    syncReady();
+    const redraw = () => renderDrawHost(...lastDrawArgs);
+    document.getElementById("dpShuffle").onclick = () => { drawPlan = { key, picks: {}, custom: {}, seen: {} }; redraw(); };
+    panel.querySelectorAll("[data-dpsel]").forEach(sel => sel.onchange = () => {
+      const u = sel.dataset.dpsel, v = sel.value;
+      const prev = drawPlan.custom[u] ? "" : (drawPlan.picks[u] || "");
+      if (v === "__custom") { drawPlan.custom[u] = true; drawPlan.picks[u] = ""; }
+      else {
+        delete drawPlan.custom[u];
+        const other = v && owner[v] && owner[v] !== u ? owner[v] : null;
+        if (other) { if (prev) drawPlan.picks[other] = prev; else delete drawPlan.picks[other]; }
+        if (v) drawPlan.picks[u] = v; else delete drawPlan.picks[u];
+      }
+      redraw();
+      if (v === "__custom") setTimeout(() => { const i = panel.querySelector(`input[data-dp="${u}"]`); if (i) i.focus(); }, 0);
+    });
+    panel.querySelectorAll("input[data-dp]").forEach(inp => {
+      inp.oninput = () => {
+        drawPlan.picks[inp.dataset.dp] = inp.value;
+        const row = inp.closest(".dp-row"); if (row) row.classList.toggle("missing", !inp.value.trim());
+        syncReady();
       };
-    }
+      inp.onblur = () => setTimeout(() => { if (!panel.contains(document.activeElement) || !document.activeElement.matches("input[data-dp]")) redraw(); }, 0);
+      inp.onkeydown = (e) => { if (e.key === "Enter") inp.blur(); };
+    });
+    btn.onclick = async () => {
+      if (readyCount() !== uids.length) return;
+      btn.disabled = true;
+      const assignments = {};
+      for (const u of uids) {
+        assignments[u] = String(drawPlan.picks[u]).trim();
+        try { await remove(ref(db, `rooms/${roomCode}/drawings/${roundId}_${u}`)); } catch (e) {}
+      }
+      await update(ref(db, `rooms/${roomCode}/state`), {
+        phase: "draw_canvas",
+        drawAssignments: assignments,
+        drawQueue: [],
+        currentDrawIndex: 0,
+        clockEndsAt: Date.now() + drawSecs * 1000,
+        acceptingAnswers: true
+      });
+    };
     return;
   }
 
@@ -160,7 +232,7 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
       const isLive = state.phase === "draw_guess" && i === liveIdx;
       return `
         <button class="btn btn-sm ${isSelected ? "btn-gold" : "btn-ghost"} grade-tab-btn" data-idx="${i}">
-          #${i + 1}${isLive ? " (LIVE)" : ""}${ungradedCount > 0 ? ` • ${ungradedCount} left` : " ✓"}
+          #${i + 1}${isLive ? " (LIVE)" : ""}${ungradedCount > 0 ? ` · ⚠ ${ungradedCount} undecided` : d && d.guesses ? " ✓" : ""}
         </button>
       `;
     }).join("");
@@ -169,6 +241,7 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; border-bottom: 2px solid var(--tile); margin-bottom: 14px;">
         <div>
           <span class="tag">${state.phase === "draw_reveal" ? "📣 Grand Reveal Active" : `📺 On Big Screen: Drawing #${liveIdx + 1} of ${queue.length}`}</span>
+          ${(() => { const all = queue.reduce((n, q) => n + Object.values((drawingsObj[q] && drawingsObj[q].guesses) || {}).filter(g => !g.graded).length, 0); return all ? `<span class="decided-stamp pending" style="margin-left: 6px;">${all} undecided</span>` : queue.some(q => drawingsObj[q] && drawingsObj[q].guesses) ? `<span class="decided-stamp ok" style="margin-left: 6px;">✓ All decided</span>` : ""; })()}
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           ${state.phase === "draw_guess" && !isLastLive ? `<button id="nextDrawBtn" class="btn btn-gold btn-sm">Next Drawing on Screen →</button>` : ""}
@@ -194,12 +267,12 @@ export function renderDrawHost(panel, roomCode, round, roundId, roomData, h) {
         ${guessEntries.length === 0 ? `<p class="muted">No guesses submitted for Drawing #${hostGradingIdx + 1} yet.</p>` : guessEntries.map(([uid, g]) => {
           const pName = (playersObj[uid] && playersObj[uid].name) || "Player";
           const cls = g.correct ? "graded-full" : g.graded ? "graded-zero" : "";
-          const badge = g.gradeStatus === "auto" ? `<span class="tag tag-success">Auto-Match +${guesserPts}</span>`
-            : g.correct ? `<span class="tag tag-success">Correct +${guesserPts}</span>`
-            : g.graded ? `<span class="tag">0 pts</span>`
-            : `<span class="tag tag-spicy">Needs Review</span>`;
+          const badge = g.gradeStatus === "auto" ? `<span class="decided-stamp ok">✓ Auto-matched +${guesserPts}</span>`
+            : g.correct ? `<span class="decided-stamp ok">✓ Decided +${guesserPts}</span>`
+            : g.graded ? `<span class="decided-stamp zero">✕ Decided 0</span>`
+            : `<span class="decided-stamp pending">⚠ Needs decision</span>`;
           return `
-            <div class="review-row ${cls}">
+            <div class="review-row ${cls} ${g.graded ? "is-decided" : "is-pending"}">
               <div>
                 <strong>${escapeHtml(pName)}</strong> ${badge}
                 <div style="font-size: 1.15rem; margin-top: 4px;">"${escapeHtml(g.text)}"</div>
