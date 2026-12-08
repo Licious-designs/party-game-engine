@@ -49,7 +49,7 @@ You can also delete a room inside the host center: **⚙ Room settings → Dange
 | **N** | Next question |
 | **P** | Pause or resume |
 | **S** | Standings |
-| **Z** | Zoom out (zoom-image questions) |
+| **Z** | Zoom out, or make it clearer (zoomed and blurry pictures) |
 | **B** | Open or lock buzzers (board games) |
 | **C** / **W** | Mark the buzzed player correct or wrong |
 | **M** | Play or pause the clip on the Big Screen |
@@ -137,6 +137,9 @@ These go on a trivia item or a Jeopardy clue. All optional.
 | `video` | `"https://youtu.be/dQw4w9WgXcQ"` | YouTube clip with the picture showing |
 | `audio` | `"https://youtu.be/dQw4w9WgXcQ"` | YouTube clip with the picture **hidden** behind a music visual (for "name that tune") |
 | `videoStart` / `videoEnd` | `45` or `"1:05"` | Where the clip starts and stops. Works for `video` and `audio` |
+| `zoomLevels` + `pointsByLevel` | `[4, 2, 1]` + `[30, 20, 10]` | Zoomed-in picture: starts at 4× zoom, the host zooms out step by step, points drop |
+| `reveal: "blur"` + `blurLevels` + `pointsByLevel` | `[28, 14, 6]` + `[30, 20, 10]` | Blurry picture: bigger numbers are blurrier, the host makes it clearer step by step. Sharp at the reveal |
+| `reveal: "invert"` | | Picture in negative colors until the answer reveal |
 
 How YouTube clips work:
 
@@ -168,7 +171,7 @@ Open **🛠️ Build a game** on the home page (or go to `#/build`). Your games 
 ### Building a game
 - **Library:** start a new game, start from the sample, or import a `.json` file. Each card can host, edit, duplicate, download as `.json`, or delete.
 - **Editor:** rounds are on the left. Drag them to change the order. **Game settings** holds the theme, default mode and hold music.
-- **Trivia rounds:** add, copy, move and delete questions. Type each accepted answer and press Enter. **Also accept** is for other spellings. Pick a picture, a YouTube video, or music with the picture hidden. Turn on **Zoomed-in picture** to add zoom levels and points per level.
+- **Trivia rounds:** add, copy, move and delete questions. Type each accepted answer and press Enter. **Also accept** is for other spellings. Pick a picture, a YouTube video, or music with the picture hidden. Under **Picture style**, pick **Normal**, **Zoomed in** (you zoom out step by step), **Blurry** (you make it clearer step by step) or **Inverted colors** (a color negative until the reveal). Zoomed and blurry pictures have points for each step, and phones show the same effect.
 - **Board rounds:** type category names in the top row. Click a square to write its clue, answer, value, Daily Double and picture. Use **＋/− Category** and **＋/− Row** to change the size, and **🌟 Final Jeopardy** to add or remove the final.
 - **Draw rounds:** set the drawing time and points, then type things to draw (press Enter after each, or paste a list with one per line). Each player gets one secret prompt, so add at least one per player.
 - **Sprint rounds:** list what players must find or make, each with its own time limit. Set the points for 1st, 2nd and 3rd place in the vote.
