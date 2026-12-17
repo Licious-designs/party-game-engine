@@ -1,8 +1,13 @@
 {
   "family": [
-    "sample-star.svg"
+    "sample-star.svg",
+    "Abominable.jpeg",
+    "Krampus.jpeg",
+    "MsClaus.jpeg",
+    "Santa.jpeg"
   ],
   "friends": [
-    "sample-party-hat.svg"
+    "sample-party-hat.svg",
+    "AngryTree.jpeg"
   ]
 }
