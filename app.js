@@ -266,6 +266,48 @@ function getVisibleItems(round, mode) {
   return items;
 }
 
+// Board values: classic boards use 200-1000. Those are shown and scored at 1/10
+// (200 -> 20) so the board matches trivia points. Boards already under 100 stay as is.
+function boardScale(round) {
+  const vals = ((round && round.columns) || []).flatMap(c => (c.clues || []).map(cl => Number(cl.value) || 0));
+  return Math.max(0, ...vals) >= 100 ? 10 : 1;
+}
+function boardVal(round, v) {
+  return Math.round((Number(v) || 0) / boardScale(round));
+}
+function boardTop(round) {
+  const vals = ((round && round.columns) || []).flatMap(c => (c.clues || []).map(cl => boardVal(round, cl.value)));
+  return Math.max(0, ...vals);
+}
+
+// Picture styles on a trivia question:
+//   zoom:   zoomLevels [4, 2, 1]            host zooms out step by step
+//   blur:   reveal "blur" + blurLevels [28, 14, 6] (px)   host makes it clearer
+//   invert: reveal "invert"                  negative colors until the reveal
+// pointsByLevel gives the points at each step (zoom and blur).
+function picMode(item) {
+  if (!item || !(item.image || item.gif)) return "";
+  if (item.reveal === "blur" && Array.isArray(item.blurLevels) && item.blurLevels.length) return "blur";
+  if (item.reveal === "invert") return "invert";
+  if (Array.isArray(item.zoomLevels) && item.zoomLevels.length) return "zoom";
+  return "";
+}
+function picSteps(item) {
+  const m = picMode(item);
+  return m === "zoom" ? item.zoomLevels.length : m === "blur" ? item.blurLevels.length : 1;
+}
+function picStyle(item, idx = 0, phone = false) {
+  const m = picMode(item);
+  const i = Math.max(0, Math.min(Number(idx) || 0, picSteps(item) - 1));
+  if (m === "zoom") return `transform: scale(${Number(item.zoomLevels[i]) || 1});`;
+  if (m === "blur") {
+    const px = (Number(item.blurLevels[i]) || 0) * (phone ? 0.5 : 1);
+    return px > 0 ? `filter: blur(${px}px); transform: scale(1.06);` : "";
+  }
+  if (m === "invert") return "filter: invert(1);";
+  return "";
+}
+
 function getItemPoints(item, zoomIndex = 0) {
   if (Array.isArray(item.pointsByLevel) && item.pointsByLevel.length > 0) {
     return item.pointsByLevel[Math.min(zoomIndex, item.pointsByLevel.length - 1)];
@@ -336,8 +378,8 @@ function renderMediaBlock(obj, opts = {}) {
   }
 
   if (imgUrl) {
-    if (opts.zoomScale !== undefined && Array.isArray(obj.zoomLevels)) {
-      html += `<div class="zoom-frame ${opts.phone ? "phone-zoom" : ""}"><img ${opts.imgId ? `id="${opts.imgId}"` : ""} class="zoom-img" src="${escapeHtml(imgUrl)}" style="transform: scale(${opts.zoomScale});" /></div>`;
+    if (opts.picIdx !== undefined && picMode(obj)) {
+      html += `<div class="zoom-frame ${opts.phone ? "phone-zoom" : ""}"><img ${opts.imgId ? `id="${opts.imgId}"` : ""} class="zoom-img" src="${escapeHtml(imgUrl)}" style="${picStyle(obj, opts.picIdx, opts.phone)}" /></div>`;
     } else {
       html += `<div class="media-embed-box" ${opts.phone ? `style="max-height: 200px;"` : ""}><img src="${escapeHtml(imgUrl)}" alt="Media" ${opts.phone ? `style="max-height: 200px;"` : ""} /></div>`;
     }
@@ -651,16 +693,17 @@ function defaultRules(round, mode) {
     ];
   }
   const items = getVisibleItems(round, mode);
-  const zoomItem = items.find(i => Array.isArray(i.zoomLevels) && i.zoomLevels.length > 1);
+  const zoomItem = items.find(i => picSteps(i) > 1);
   const secs = (items.find(i => i.seconds) || {}).seconds;
   const rules = [{ icon: "📱", text: "Answer on your phone", sub: "Capitals and punctuation don't matter" }];
   if (zoomItem) {
     const pts = zoomItem.pointsByLevel || [];
-    rules.push({ icon: "🔍", text: pts.length ? `${pts.join(" → ")} pts` : "Answer early for more", sub: "Points drop as it zooms out" });
+    rules.push({ icon: picMode(zoomItem) === "blur" ? "🌫️" : "🔍", text: pts.length ? `${pts.join(" → ")} pts` : "Answer early for more", sub: picMode(zoomItem) === "blur" ? "Points drop as the picture gets clearer" : "Points drop as it zooms out" });
   } else if (items.length) {
     const pts = [...new Set(items.map(i => getItemPoints(i)))];
     rules.push({ icon: "⭐", text: pts.length === 1 ? `${pts[0]} pts each` : `${Math.min(...pts)}–${Math.max(...pts)} pts`, sub: "Host reviews close answers" });
   }
+  if (items.some(i => picMode(i) === "invert")) rules.push({ icon: "🔄", text: "Negative colors", sub: "The real picture shows at the reveal" });
   rules.push(secs
     ? { icon: "⏱️", text: `${secs} seconds each`, sub: `${plural(items.length, "question")} this round` }
     : { icon: "🎙️", text: plural(items.length, "question"), sub: "The host sets the pace" });
@@ -1554,7 +1597,7 @@ function renderHostCenter(roomCode, access) {
           if (!clue) {
             cellsHtml += `<div class="jeopardy-tile used">—</div>`;
           } else {
-            cellsHtml += `<button class="jeopardy-tile ${isUsed ? "used" : ""}" data-col="${c}" data-row="${r}" data-tid="${tid}">$${clue.value}${clue.dailyDouble && !isUsed ? " ★" : ""}</button>`;
+            cellsHtml += `<button class="jeopardy-tile ${isUsed ? "used" : ""}" data-col="${c}" data-row="${r}" data-tid="${tid}">$${boardVal(round, clue.value)}${clue.dailyDouble && !isUsed ? " ★" : ""}</button>`;
           }
         }
       }
@@ -1589,7 +1632,7 @@ function renderHostCenter(roomCode, access) {
               rowIdx: r,
               itemId: tid,
               category: cols[c].category,
-              value: clue.value,
+              value: boardVal(round, clue.value),
               clue: clue.clue,
               answer: clue.answer,
               image: clue.image || "",
@@ -1671,7 +1714,7 @@ function renderHostCenter(roomCode, access) {
             </div>
             <div>
               <label class="muted">Wager</label>
-              <input type="number" id="ddWagerInput" value="${ac.value}" min="0" step="50" style="margin-top: 4px;" />
+              <input type="number" id="ddWagerInput" value="${ac.value}" min="0" step="${boardScale(round) > 1 ? 5 : 50}" style="margin-top: 4px;" />
             </div>
           </div>
           <div style="display: flex; gap: 10px; margin-top: 16px;">
@@ -1681,7 +1724,7 @@ function renderHostCenter(roomCode, access) {
         `;
         document.getElementById("revealDDClueBtn").onclick = () => {
           const pUid = document.getElementById("ddPlayerSelect").value;
-          const boardMax = Math.max(0, ...cols.flatMap(c => (c.clues || []).map(cl => Number(cl.value) || 0)));
+          const boardMax = boardTop(round);
           const cap = Math.max(Number((playersObj[pUid] && playersObj[pUid].score) || 0), boardMax);
           const wager = Math.min(cap, Math.max(0, Number(document.getElementById("ddWagerInput").value) || 0));
           update(ref(db, `rooms/${roomCode}/state`), {
@@ -1928,7 +1971,7 @@ function renderHostCenter(roomCode, access) {
     if (!item) return;
 
     const zoomIdx = state.zoomIndex || 0;
-    const maxZoomIdx = Array.isArray(item.zoomLevels) ? item.zoomLevels.length - 1 : 0;
+    const maxZoomIdx = picSteps(item) - 1;
     const currentPts = getItemPoints(item, zoomIdx);
     const playersObj = roomData.players || {};
     const itemAnswers = (roomData.answers && roomData.answers[roundId] && roomData.answers[roundId][item.id]) || {};
@@ -1962,7 +2005,7 @@ function renderHostCenter(roomCode, access) {
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
           ${state.acceptingAnswers ? `<button id="addTriviaTimeBtn" class="btn btn-ghost btn-sm">${state.clockEndsAt ? "+15s" : "⏱ +30s Timer"}</button>` : ""}
-          ${maxZoomIdx > 0 && zoomIdx < maxZoomIdx && !revealed ? `<button id="zoomOutBtn" class="btn btn-gold btn-sm">🔍 Zoom Out (${getItemPoints(item, zoomIdx + 1)} pts)</button>` : ""}
+          ${maxZoomIdx > 0 && zoomIdx < maxZoomIdx && !revealed ? `<button id="zoomOutBtn" class="btn btn-gold btn-sm">${picMode(item) === "blur" ? "🔎 Make Clearer" : "🔍 Zoom Out"} (${getItemPoints(item, zoomIdx + 1)} pts)</button>` : ""}
           ${!locked ? `<button id="lockAnswersBtn" class="btn btn-sm" data-primary>🔒 Lock Answers</button>` : ""}
           ${!revealed ? `<button id="revealAnswerBtn" class="btn btn-sm ${pendingCount ? "btn-outline-warn" : "btn-success"}" ${locked ? "data-primary" : ""} ${pendingCount ? `title="Some answers still need a decision"` : ""}>📣 Reveal${pendingCount ? ` (${pendingCount} undecided)` : " on Screen"}</button>` : ""}
           ${!isLast ? `<button id="nextQBtn" class="btn btn-gold btn-sm" ${revealed ? "data-primary" : ""}>Next Question →</button>` : `<button id="finishRoundBtn" class="btn btn-gold btn-sm" ${revealed ? "data-primary" : ""}>Finish → Standings</button>`}
@@ -2572,6 +2615,18 @@ function renderScreen(roomCode, params) {
     setCustomHoldMusic(blobUrl);
     playSound("start");
   };
+
+  // Browsers block sound (hold music, YouTube clips) until someone clicks this
+  // page once. Ask for that click right away, before the game starts.
+  const activated = navigator.userActivation ? navigator.userActivation.hasBeenActive : false;
+  if (!activated) {
+    const gate = document.createElement("div");
+    gate.id = "soundGate";
+    gate.style.cssText = "position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(0,0,0,.82); color: #fff; cursor: pointer; text-align: center; font-family: var(--font-body);";
+    gate.innerHTML = `<div style="font-size: 4rem;">🔊</div><div style="font-size: 2.2rem; font-weight: 800;">Click anywhere to start the show</div><div style="font-size: 1.1rem; opacity: .8;">This turns on sound for music and clips on this screen.</div>`;
+    gate.addEventListener("pointerdown", () => { initAudio(); gate.remove(); const h = document.getElementById("soundHint"); if (h) h.remove(); }, { once: true });
+    document.body.appendChild(gate);
+  }
   } // end !preview
 
   // 3-2-1 overlay, started by the host's "Countdown" button (state.introCountdownAt).
@@ -2777,7 +2832,7 @@ function renderScreen(roomCode, params) {
         const key = `tq|${state.currentRoundId}|${item.id}|${state.acceptingAnswers}|${state.clockEndsAt || 0}`;
         if (key === lastRenderKey) {
           const imgEl = document.getElementById("screenZoomImg");
-          if (imgEl) imgEl.style.transform = `scale(${zoomScale})`;
+          if (imgEl) imgEl.setAttribute("style", picStyle(item, zoomIdx));
           const ptsEl = document.getElementById("screenPtsTag");
           if (ptsEl) ptsEl.textContent = `Worth ${pts} pts`;
           const pillsEl = document.getElementById("screenTriviaPills");
@@ -2797,7 +2852,7 @@ function renderScreen(roomCode, params) {
               </div>
             </div>
             <h1 class="q-prompt display">${escapeHtml(item.prompt || "")}</h1>
-            ${renderMediaBlock(item, { zoomScale, imgId: "screenZoomImg", clipSlot: true })}
+            ${renderMediaBlock(item, { picIdx: zoomIdx, imgId: "screenZoomImg", clipSlot: true })}
             <div style="margin-top: 16px;">
               ${state.acceptingAnswers ? `<div id="screenTriviaPills" class="player-grid">${pillsHtml}</div>` : `<p class="muted" style="font-size: 1.25rem;">🔒 Answers Locked! Grading...</p>`}
             </div>
@@ -2871,7 +2926,7 @@ function renderScreen(roomCode, params) {
           const isUsed = !!usedTiles[tid];
           const glyph = clue && !isUsed ? mediaGlyph(clue) : "";
           if (glyph) glyphsUsed.add(glyph);
-          cellsHtml += `<div class="jeopardy-tile ${isUsed || !clue ? "used" : ""}">${clue && !isUsed ? `$${clue.value}` : ""}${glyph ? `<span class="tile-media">${glyph}</span>` : ""}</div>`;
+          cellsHtml += `<div class="jeopardy-tile ${isUsed || !clue ? "used" : ""}">${clue && !isUsed ? `$${boardVal(round, clue.value)}` : ""}${glyph ? `<span class="tile-media">${glyph}</span>` : ""}</div>`;
         }
       }
       const legendNames = { "📷": "picture", "🎬": "video", "🎵": "music" };
@@ -3376,7 +3431,7 @@ async function joinRoom(code, name, avatar) {
       const round = val.cartridge && val.cartridge.rounds && val.cartridge.rounds[state.currentRoundId];
       const fin = (round && round.final) || { category: "Final Jeopardy" };
       const existingFinal = val.answers && val.answers[state.currentRoundId] && val.answers[state.currentRoundId].final && val.answers[state.currentRoundId].final[currentUser.uid];
-      const maxWager = Math.max(100, me.score || 0);
+      const maxWager = Math.max(boardTop(round) || 100, me.score || 0);
       if (document.getElementById("fjWagerInput") && (!existingFinal || existingFinal.wager === undefined)) return;
 
       view.innerHTML = `
@@ -3488,8 +3543,9 @@ async function joinRoom(code, name, avatar) {
       if (existingInput && !myAns && state.acceptingAnswers && existingInput.dataset.itemId === item.id) {
         const badge = document.getElementById("playerPtsBadge");
         if (badge) badge.textContent = `Worth ${pts}`;
+        existingInput.dataset.zoom = String(zoomIdx); // the answer is worth what's showing now
         const pImg = document.getElementById("phoneZoomImg");
-        if (pImg) pImg.style.transform = `scale(${zoomScale})`;
+        if (pImg) pImg.setAttribute("style", picStyle(item, zoomIdx, true));
         const lc = document.getElementById("phLockCount");
         if (lc) lc.textContent = lockLine;
         return;
@@ -3508,7 +3564,7 @@ async function joinRoom(code, name, avatar) {
                 <div class="check">✓</div>
                 <b>Answer locked in</b>
                 <div class="ph-h">"${escapeHtml(myAns.text)}"</div>
-                ${Array.isArray(item.zoomLevels) && item.zoomLevels.length > 1 ? `<p class="muted small">Locked at zoom level ${(myAns.zoomLevel || 0) + 1}: worth up to ${getItemPoints(item, myAns.zoomLevel || 0)}</p>` : ""}
+                ${picSteps(item) > 1 ? `<p class="muted small">Locked at step ${(myAns.zoomLevel || 0) + 1}: worth up to ${getItemPoints(item, myAns.zoomLevel || 0)}</p>` : ""}
               </div>` : `
               <div class="ph-card locked-card">
                 <div class="check off">🔒</div>
@@ -3525,8 +3581,8 @@ async function joinRoom(code, name, avatar) {
         <div class="stack phone-stack">
           ${head}
           <h2 class="ph-q">${escapeHtml(item.prompt || "Look at the big screen!")}</h2>
-          ${renderMediaBlock(item, { zoomScale, imgId: "phoneZoomImg", phone: true })}
-          <input type="text" id="triviaAnswerInput" data-item-id="${item.id}" placeholder="Type your answer…" autocomplete="off" enterkeyhint="send" />
+          ${renderMediaBlock(item, { picIdx: zoomIdx, imgId: "phoneZoomImg", phone: true })}
+          <input type="text" id="triviaAnswerInput" data-item-id="${item.id}" data-zoom="${zoomIdx}" placeholder="Type your answer…" autocomplete="off" enterkeyhint="send" />
           <button id="submitTriviaBtn" class="btn btn-gold btn-lg" style="width: 100%;">Lock it in 🔒</button>
           <p id="phLockCount" class="muted small" style="text-align: center;">${lockLine}</p>
         </div>
@@ -3543,7 +3599,7 @@ async function joinRoom(code, name, avatar) {
           await set(ref(db, `rooms/${code}/answers/${state.currentRoundId}/${item.id}/${currentUser.uid}`), {
             text,
             submittedAt: serverTimestamp(),
-            zoomLevel: state.zoomIndex || 0,
+            zoomLevel: Number(input.dataset.zoom) || 0,
             graded: false,
             awarded: 0
           });

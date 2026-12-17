@@ -109,6 +109,7 @@ export function normalizeCartridge(c) {
         it.answers = arr(it.answers); it.aliases = arr(it.aliases);
         if (it.zoomLevels) it.zoomLevels = arr(it.zoomLevels);
         if (it.pointsByLevel) it.pointsByLevel = arr(it.pointsByLevel);
+        if (it.blurLevels) it.blurLevels = arr(it.blurLevels);
         if (!it.id || seen.has(it.id)) it.id = "q" + uid8();
         seen.add(it.id);
         return it;
@@ -150,7 +151,10 @@ export function roundIssues(r) {
       if (!String(q.prompt || "").trim() && !q.image && !q.gif && !q.video && !q.audio) add(`Q${i + 1}: no question text or picture`, { item: i });
       if (!q.answers.length) add(`Q${i + 1}: no answer`, { item: i });
       if (mediaBad(q)) add(`Q${i + 1}: clip link isn't YouTube or a media file`, { item: i });
-      if (q.zoomLevels && !q.image) add(`Q${i + 1}: zoom needs a picture`, { item: i });
+      if (q.zoomLevels && !q.image && !q.gif) add(`Q${i + 1}: zoom needs a picture`, { item: i });
+      if ((q.reveal === "blur" || q.reveal === "invert") && !q.image && !q.gif) add(`Q${i + 1}: ${q.reveal === "blur" ? "blurry" : "inverted"} style needs a picture`, { item: i });
+      const steps = q.reveal === "blur" ? (q.blurLevels || []).length : (q.zoomLevels || []).length;
+      if (steps > 1 && (q.pointsByLevel || []).length !== steps) add(`Q${i + 1}: needs one points value per step`, { item: i });
     });
   }
   if (r.type === "jeopardy") {
@@ -850,6 +854,7 @@ function renderEditor(ctx, gameId) {
         if (k === "rulesText") { const rr = round(); rr.rules = v.split("\n").map(s => s.trim()).filter(Boolean); if (!rr.rules.length) delete rr.rules; }
         else if (k === "pointsByLevelText") obj.pointsByLevel = v.split(/[,\s]+/).map(Number).filter(n => n > 0);
         else if (k === "zoomLevelsText") obj.zoomLevels = v.split(/[,\s]+/).map(Number).filter(n => n > 0);
+        else if (k === "blurLevelsText") obj.blurLevels = v.split(/[,\s]+/).map(Number).filter(n => n >= 0 && !isNaN(n) && String(n) !== "");
         else if (k === "votePointsText") { const p = v.split(/[,\s]+/).map(Number).filter(n => n >= 0 && !isNaN(n) && String(n) !== ""); if (v.trim() && p.length) obj.votePoints = p; else delete obj.votePoints; }
         else if (v === "" && !opts.keepEmpty?.includes(k)) delete obj[k];
         else obj[k] = v;
@@ -1126,7 +1131,10 @@ function renderEditor(ctx, gameId) {
   function drawTriviaForm(sub, r) {
     if (sel.item >= r.items.length) sel.item = Math.max(0, r.items.length - 1);
     const q = r.items[sel.item];
-    const zoom = Array.isArray(q && q.zoomLevels) && q.zoomLevels.length > 1;
+    const blur = !!(q && q.reveal === "blur");
+    const invert = !!(q && q.reveal === "invert");
+    const zoom = !blur && !invert && Array.isArray(q && q.zoomLevels) && q.zoomLevels.length > 1;
+    const picStyleNow = blur ? "blur" : invert ? "invert" : zoom ? "zoom" : "normal";
     sub.innerHTML = `
       <div class="bld-qlist">${r.items.map((it, i) => {
         const bad = !it.answers.length || (!it.prompt && !it.image && !it.gif && !it.audio && !it.video);
@@ -1146,12 +1154,19 @@ function renderEditor(ctx, gameId) {
         ${chips("Also accept <span class=\"muted small\">(other spellings, nicknames)</span>", "aliases", q.aliases, "e.g. NYC")}
         <p class="hint" style="margin-top: 4px;">Capitals, punctuation and a leading “the / a / an” never matter. Close answers go to you to decide.</p>
         <div class="bld-g3">
-          <div>${zoom ? `<label class="bld-l">Points</label><input type="text" disabled value="Set per zoom level" />` : inp("Points", "points", q.points ?? 10, { type: "number" })}</div>
+          <div>${zoom || blur ? `<label class="bld-l">Points</label><input type="text" disabled value="Set per step below" />` : inp("Points", "points", q.points ?? 10, { type: "number" })}</div>
           <div>${inp("Timer (seconds)", "seconds", q.seconds, { type: "number", ph: "none" })}</div>
           <div><label class="bld-l">&nbsp;</label>${tog("Family-safe", "familySafe", q.familySafe !== false)}</div>
         </div>
         ${mediaHtml(q)}
-        <div class="row" style="margin-top: 10px;">${tog("🔍 Zoomed-in picture (zooms out, points drop)", "_zoom", zoom)}</div>
+        <div style="margin-top: 10px;"><label class="bld-l">Picture style</label>
+          <select id="picStyleSel">
+            <option value="normal" ${picStyleNow === "normal" ? "selected" : ""}>Normal</option>
+            <option value="zoom" ${picStyleNow === "zoom" ? "selected" : ""}>🔍 Zoomed in (you zoom out, points drop)</option>
+            <option value="blur" ${picStyleNow === "blur" ? "selected" : ""}>🌫️ Blurry (you make it clearer, points drop)</option>
+            <option value="invert" ${picStyleNow === "invert" ? "selected" : ""}>🔄 Inverted colors (normal at the reveal)</option>
+          </select></div>
+        ${blur ? `<div class="bld-g2"><div>${inp("Blur steps", "blurLevelsText", (q.blurLevels || []).join(", "), { hint: "Bigger = blurrier, e.g. 28, 14, 6" })}</div><div>${inp("Points at each step", "pointsByLevelText", (q.pointsByLevel || []).join(", "), { hint: "Same number of values as steps" })}</div></div>` : ""}
         ${zoom ? `<div class="bld-g2"><div>${inp("Zoom steps", "zoomLevelsText", q.zoomLevels.join(", "), { hint: "4 = very close, 1 = full picture" })}</div><div>${inp("Points at each step", "pointsByLevelText", (q.pointsByLevel || []).join(", "), { hint: "Same number of values as steps" })}</div></div>` : ""}
         ${inp("Host note <span class=\"muted small\">(only you see this)</span>", "hostNote", q.hostNote, { ph: "e.g. pause after the chorus" })}
       </div>` : `<p class="muted" style="margin-top: 12px;">No questions yet.</p>`}`;
@@ -1165,10 +1180,13 @@ function renderEditor(ctx, gameId) {
       sub.querySelector("#qDel").onclick = () => { if (!confirm(`Delete question ${sel.item + 1}?`)) return; r.items.splice(sel.item, 1); sel.item = Math.max(0, sel.item - 1); changed(true); };
       const qf = sub.querySelector("#qForm");
       bindForm(qf, q);
-      const zt = qf.querySelector('[data-t="_zoom"]');
-      zt.onclick = () => {
-        if (zoom) { delete q.zoomLevels; delete q.pointsByLevel; }
-        else { q.zoomLevels = [4, 2, 1]; const p = Number(q.points) || 10; q.pointsByLevel = [p * 3, p * 2, p]; }
+      qf.querySelector("#picStyleSel").onchange = (e) => {
+        const v = e.target.value;
+        const p = Number(q.points) || 10;
+        delete q.zoomLevels; delete q.blurLevels; delete q.reveal; delete q.pointsByLevel;
+        if (v === "zoom") { q.zoomLevels = [4, 2, 1]; q.pointsByLevel = [p * 3, p * 2, p]; }
+        else if (v === "blur") { q.reveal = "blur"; q.blurLevels = [28, 14, 6]; q.pointsByLevel = [p * 3, p * 2, p]; }
+        else if (v === "invert") q.reveal = "invert";
         changed(true);
       };
       drawMediaCheck(qf, q);
@@ -1336,7 +1354,7 @@ function renderEditor(ctx, gameId) {
         const pic = q.image || q.gif;
         body = `<div class="q-chips"><span class="chip">${esc(r.title)} · Q${sel.item + 1} of ${r.items.length}</span><span class="chip gold">Worth ${Array.isArray(q.pointsByLevel) && q.pointsByLevel.length ? q.pointsByLevel[0] : (q.points || 10)}</span></div>
           <h2 class="ph-q">${esc(q.prompt || "Look at the big screen!")}</h2>
-          ${pic ? `<div class="bld-ph-img"><img src="${esc(pic)}" alt="" style="${q.zoomLevels ? `transform: scale(${q.zoomLevels[0]});` : ""}" /></div>` : (q.video || q.audio) ? `<p class="muted small">${q.audio ? "🎵" : "🎬"} The clip plays on the big screen.</p>` : ""}
+          ${pic ? `<div class="bld-ph-img"><img src="${esc(pic)}" alt="" style="${q.reveal === "blur" && (q.blurLevels || []).length ? `filter: blur(${(Number(q.blurLevels[0]) || 0) / 2}px); transform: scale(1.06);` : q.reveal === "invert" ? "filter: invert(1);" : q.zoomLevels ? `transform: scale(${q.zoomLevels[0]});` : ""}" /></div>` : (q.video || q.audio) ? `<p class="muted small">${q.audio ? "🎵" : "🎬"} The clip plays on the big screen.</p>` : ""}
           <div class="bld-ph-in">Type your answer…</div><div class="btn btn-gold" style="width: 100%; text-align: center;">Lock it in 🔒</div>`;
       } else if (r.type === "jeopardy" && Array.isArray(sel.cell) && r.columns[sel.cell[0]]) {
         const cl = r.columns[sel.cell[0]].clues[sel.cell[1]] || {};
