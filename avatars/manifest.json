@@ -1,16 +1,68 @@
-{
-  "family": [
-    "sample-star.svg",
-    "Abominable.jpeg",
-    "Krampus.jpeg",
-    "MsClaus.jpeg",
-    "Santa.jpeg"
-  ],
-  "friends": [
-    "sample-party-hat.svg",
-    "AngryTree.jpeg",
-    "BeachBumSanta.jpeg",
-    "CrackOrnament.jpeg",
-    "FrostyBigNaturals.jpeg"
-  ]
-}
+	
+sections	
+0	
+title	"Big Naturals"
+avatars	
+0	"friends/Bigfoot-bignats.jpeg"
+1	"friends/FrostyBigNaturals.jpeg"
+2	"friends/Gandalf-bignats.jpeg"
+3	"friends/Grey-bignats.jpeg"
+4	"friends/Manits-bignats.jpeg"
+5	"friends/Reptilian-bignats.jpeg"
+1	
+title	"Phenomenon"
+avatars	
+0	"family/Grey-Alien.jpeg"
+1	"family/Reptilian.jpeg"
+2	"family/Mantis.jpeg"
+3	"family/UFO.jpeg"
+4	"family/Bigfoot.jpeg"
+2	
+title	"New Year's Eve"
+avatars	
+0	"family/Cool-discoball.jpeg"
+1	"family/Newyears-baby.jpeg"
+2	"friends/Disco-party-popper.jpeg"
+3	"friends/Nye-party-girl.jpeg"
+4	"friends/Nye-party-guy.jpeg"
+5	"friends/Nye-trash.jpeg"
+6	"friends/popping-champagne.jpeg"
+3	
+title	"Animals"
+avatars	
+0	"family/Archer-dog.jpeg"
+1	"family/Bison.jpeg"
+2	"family/Bison-christmas.jpeg"
+3	"family/Bruno-dog.jpeg"
+4	"family/Bruno-judge.jpeg"
+5	"family/Dino-bean.jpeg"
+6	"family/Dino-dog.jpeg"
+7	"family/Dino-saur.jpeg"
+8	"family/Duchess.jpeg"
+9	"family/Duchess-cat.jpeg"
+10	"friends/Duchess-killer.jpeg"
+11	"family/French-kibo.jpeg"
+12	"family/Kibo-cloud.jpeg"
+13	"family/Kibo-dog.jpeg"
+14	"family/Lily-dog.jpeg"
+15	"family/Lumi-dog.jpeg"
+16	"family/Pep-dog.jpeg"
+17	"family/Pepperoni.jpeg"
+18	"family/Squash.jpeg"
+19	"family/Squash-dog.jpeg"
+20	"family/Squish.jpeg"
+4	
+title	"SNL"
+avatars	
+0	"family/Connery-jeopardy.jpeg"
+1	"family/Trebek-jeopardy.jpeg"
+5	
+title	"Christmas"
+avatars	
+0	"family/Abominable.jpeg"
+1	"family/Krampus.jpeg"
+2	"family/MsClaus.jpeg"
+3	"family/Santa.jpeg"
+4	"friends/AngryTree.jpeg"
+5	"friends/BeachBumSanta.jpeg"
+6	"friends/CrackOrnament.jpeg"
