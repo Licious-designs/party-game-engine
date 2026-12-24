@@ -107,9 +107,10 @@ export function normalizeCartridge(c) {
     if (r.type === "trivia") {
       r.items = arr(r.items).map(it => {
         it.answers = arr(it.answers); it.aliases = arr(it.aliases);
-        if (it.zoomLevels) it.zoomLevels = arr(it.zoomLevels);
-        if (it.pointsByLevel) it.pointsByLevel = arr(it.pointsByLevel);
-        if (it.blurLevels) it.blurLevels = arr(it.blurLevels);
+        const numArr = (v) => (typeof v === "string" ? v.split(/[,\s]+/).filter(Boolean) : arr(v)).map(Number).filter(n => Number.isFinite(n));
+        if (it.zoomLevels) it.zoomLevels = numArr(it.zoomLevels);
+        if (it.pointsByLevel) it.pointsByLevel = numArr(it.pointsByLevel);
+        if (it.blurLevels) it.blurLevels = numArr(it.blurLevels);
         if (!it.id || seen.has(it.id)) it.id = "q" + uid8();
         seen.add(it.id);
         return it;
@@ -160,8 +161,10 @@ export function roundIssues(r) {
   if (r.type === "jeopardy") {
     if (!r.columns.length) add("The board has no categories");
     r.columns.forEach((c, ci) => {
-      if (!String(c.category || "").trim()) add(`Column ${ci + 1}: no category`, { cell: [ci, 0] });
+      const firstActive = c.clues.findIndex(cl => cl && !cl.deleted);
+      if (!String(c.category || "").trim()) add(`Column ${ci + 1}: no category`, firstActive >= 0 ? { cell: [ci, firstActive] } : { view: "board" });
       c.clues.forEach((cl, ri) => {
+        if (!cl || cl.deleted) return;
         if (!String(cl.clue || "").trim() || !String(cl.answer || "").trim()) add(`${c.category || "Column " + (ci + 1)} $${cl.value}: ${!String(cl.clue || "").trim() ? "no clue" : "no answer"}`, { cell: [ci, ri] });
         if (mediaBad(cl)) add(`${c.category || "Column " + (ci + 1)} $${cl.value}: clip link isn't YouTube or a media file`, { cell: [ci, ri] });
       });
@@ -658,7 +661,7 @@ function renderEditor(ctx, gameId) {
     if (r.type === "jeopardy" && Array.isArray(sel.cell)) {
       const cl = r.columns[sel.cell[0]] && r.columns[sel.cell[0]].clues[sel.cell[1]];
       const el = document.querySelector(`.bld-jcell[data-cell="${sel.cell.join(",")}"]`);
-      if (cl && el) {
+      if (cl && !cl.deleted && el) {
         el.querySelector(".c").textContent = cl.clue || "Empty square";
         el.querySelector(".v").textContent = `$${cl.value}`;
         el.classList.toggle("empty", !cl.clue || !cl.answer);
@@ -852,9 +855,9 @@ function renderEditor(ctx, gameId) {
         let v = el.value;
         if (el.type === "number") v = el.value === "" ? "" : Number(el.value);
         if (k === "rulesText") { const rr = round(); rr.rules = v.split("\n").map(s => s.trim()).filter(Boolean); if (!rr.rules.length) delete rr.rules; }
-        else if (k === "pointsByLevelText") obj.pointsByLevel = v.split(/[,\s]+/).map(Number).filter(n => n > 0);
-        else if (k === "zoomLevelsText") obj.zoomLevels = v.split(/[,\s]+/).map(Number).filter(n => n > 0);
-        else if (k === "blurLevelsText") obj.blurLevels = v.split(/[,\s]+/).map(Number).filter(n => n >= 0 && !isNaN(n) && String(n) !== "");
+        else if (k === "pointsByLevelText") obj.pointsByLevel = v.split(/[,\s]+/).filter(Boolean).map(Number).filter(n => Number.isFinite(n) && n >= 0);
+        else if (k === "zoomLevelsText") obj.zoomLevels = v.split(/[,\s]+/).filter(Boolean).map(Number).filter(n => Number.isFinite(n) && n > 0);
+        else if (k === "blurLevelsText") obj.blurLevels = v.split(/[,\s]+/).filter(Boolean).map(Number).filter(n => Number.isFinite(n) && n >= 0);
         else if (k === "votePointsText") { const p = v.split(/[,\s]+/).map(Number).filter(n => n >= 0 && !isNaN(n) && String(n) !== ""); if (v.trim() && p.length) obj.votePoints = p; else delete obj.votePoints; }
         else if (v === "" && !opts.keepEmpty?.includes(k)) delete obj[k];
         else obj[k] = v;
@@ -1193,26 +1196,75 @@ function renderEditor(ctx, gameId) {
     }
   }
 
+  // Computes the auto-incremented value when adding a new row to column `ci`.
+  // Examples: [1] -> 2, [10] -> 20, [100] -> 200, [10, 20] -> 30, [100, 200] -> 300.
+  function nextRowValForCol(r, ci, rows) {
+    const collect = (col) => {
+      const pts = [];
+      for (let ri = 0; ri < rows; ri++) {
+        const cl = col.clues[ri];
+        if (cl && !cl.deleted && cl.value !== "" && Number.isFinite(Number(cl.value))) {
+          pts.push([ri, Number(cl.value)]);
+        }
+      }
+      return pts;
+    };
+    let pts = collect(r.columns[ci]);
+    if (!pts.length) {
+      // Fallback: sample first non-deleted value per row across any column
+      for (let ri = 0; ri < rows; ri++) {
+        const found = r.columns.map(c => c.clues[ri]).find(cl => cl && !cl.deleted && cl.value !== "" && Number.isFinite(Number(cl.value)));
+        if (found) pts.push([ri, Number(found.value)]);
+      }
+    }
+    if (pts.length >= 2) {
+      const [r1, v1] = pts[pts.length - 2];
+      const [r2, v2] = pts[pts.length - 1];
+      const step = (v2 - v1) / (r2 - r1);
+      if (step > 0) return Math.round(v2 + step * (rows - r2));
+      return Math.round(v2 + (v2 > 0 ? v2 : 100));
+    }
+    if (pts.length === 1) {
+      const [r0, v0] = pts[0];
+      const step = v0 > 0 ? v0 : 100;
+      return Math.round(v0 + step * (rows - r0));
+    }
+    return 100;
+  }
+
+  // Infers a sensible value when restoring a deleted square at (ci, ri).
+  function inferSlotVal(r, ci, ri) {
+    const sameRow = r.columns.map(c => c.clues[ri]).find(cl => cl && !cl.deleted && cl.value !== "" && Number.isFinite(Number(cl.value)));
+    if (sameRow) return Number(sameRow.value);
+    const prev = ri > 0 && r.columns[ci].clues[ri - 1];
+    if (prev && !prev.deleted && Number(prev.value) > 0) return Number(prev.value) + Number(prev.value);
+    return (ri + 1) * 100;
+  }
+
   function drawBoardForm(sub, r) {
     const cols = r.columns.length;
     const rows = Math.max(0, ...r.columns.map(c => c.clues.length));
     let grid = r.columns.map((c, ci) => `<div class="bld-jcat"><input type="text" data-cat="${ci}" value="${val(c.category)}" placeholder="Category ${ci + 1}" /></div>`).join("");
     for (let ri = 0; ri < rows; ri++) for (let ci = 0; ci < cols; ci++) {
       const cl = r.columns[ci].clues[ri];
-      if (!cl) { grid += `<div class="bld-jcell none"></div>`; continue; }
+      if (!cl || cl.deleted) {
+        grid += `<div class="bld-jcell none" data-slot="${ci},${ri}" title="Click to add a square here, or drop a square onto this slot"><span class="add-slot">＋ Add</span></div>`;
+        continue;
+      }
       const on = Array.isArray(sel.cell) && sel.cell[0] === ci && sel.cell[1] === ri;
       const tags = `${cl.dailyDouble ? "★" : ""}${cl.video ? "🎬" : cl.audio ? "🎵" : (cl.image || cl.gif) ? "📷" : ""}`;
-      grid += `<div class="bld-jcell ${on ? "on" : ""} ${!cl.clue || !cl.answer ? "empty" : ""}" data-cell="${ci},${ri}"><span class="v">$${esc(cl.value)}</span><span class="c">${esc(cl.clue || "Empty square")}</span>${cl.answer ? `<span class="a">${esc(cl.answer)}</span>` : ""}<span class="tg">${tags}</span></div>`;
+      grid += `<div class="bld-jcell ${on ? "on" : ""} ${!cl.clue || !cl.answer ? "empty" : ""}" draggable="true" data-cell="${ci},${ri}" data-slot="${ci},${ri}"><span class="v">$${esc(cl.value)}</span><span class="c">${esc(cl.clue || "Empty square")}</span>${cl.answer ? `<span class="a">${esc(cl.answer)}</span>` : ""}<span class="tg">${tags}</span></div>`;
     }
-    let cellForm = `<p class="hint" style="margin-top: 10px;">Click a square to write its clue. Type category names straight into the top row.</p>`;
-    if (Array.isArray(sel.cell) && r.columns[sel.cell[0]] && r.columns[sel.cell[0]].clues[sel.cell[1]]) {
-      const [ci, ri] = sel.cell, cl = r.columns[ci].clues[ri];
+    let cellForm = `<p class="hint" style="margin-top: 10px;">Click a square to edit its clue, or drag and drop squares to move or swap them. Click an empty slot to add a square back.</p>`;
+    const selClue = Array.isArray(sel.cell) && r.columns[sel.cell[0]] && r.columns[sel.cell[0]].clues[sel.cell[1]];
+    if (selClue && !selClue.deleted) {
+      const [ci, ri] = sel.cell, cl = selClue;
       cellForm = `<div class="bld-sec" id="cellForm"><h3>${esc(r.columns[ci].category || `Column ${ci + 1}`)} · $${esc(cl.value)}</h3>
         ${inp("Clue (what the host reads out)", "clue", cl.clue, { area: true })}
         <div class="bld-g2"><div>${inp("Correct answer (host only)", "answer", cl.answer)}</div><div>${inp("Value", "value", cl.value, { type: "number" })}</div></div>
         <div class="row" style="margin-top: 10px;">${tog("★ Daily Double", "dailyDouble", !!cl.dailyDouble)}</div>
         ${mediaHtml(cl)}
-        <div class="row" style="margin-top: 10px;"><button class="btn btn-ghost btn-sm" id="cPrev">← Previous square</button><button class="btn btn-ghost btn-sm" id="cNext">Next square →</button></div></div>`;
+        <div class="row" style="margin-top: 10px;"><button class="btn btn-ghost btn-sm" id="cPrev">← Previous square</button><button class="btn btn-ghost btn-sm" id="cNext">Next square →</button><button class="btn btn-ghost btn-sm" id="cDel" style="margin-left: auto;">🗑️ Delete square</button></div></div>`;
     } else if (sel.cell === "final") {
       cellForm = r.final ? `<div class="bld-sec" id="cellForm"><h3>🌟 Final Jeopardy</h3>
         ${inp("Category", "category", r.final.category)}
@@ -1230,23 +1282,105 @@ function renderEditor(ctx, gameId) {
       <div class="bld-jgrid" style="grid-template-columns: repeat(${cols}, minmax(110px, 1fr));">${grid}</div>
       ${cellForm}`;
     sub.querySelectorAll("[data-cat]").forEach(el => el.oninput = () => { r.columns[Number(el.dataset.cat)].category = el.value; changed(); });
-    sub.querySelectorAll("[data-cell]").forEach(el => el.onclick = () => { sel.cell = el.dataset.cell.split(",").map(Number); drawForm(); drawPreview(); setTimeout(() => { const c = document.querySelector('#cellForm [data-f="clue"]'); if (c && !c.value) c.focus(); }, 20); });
-    const lastVal = () => Number((r.columns[0].clues[rows - 1] || {}).value) || rows * 100;
-    sub.querySelector("#bAddCol").onclick = () => { const vals = (r.columns[0] ? r.columns[0].clues : []).map(c => c.value); r.columns.push({ category: "", clues: (vals.length ? vals : [100, 200, 300, 400, 500]).map(v => ({ value: v, clue: "", answer: "" })) }); changed(true); };
-    sub.querySelector("#bAddRow").onclick = () => { const v = lastVal() + 100; r.columns.forEach(c => c.clues.push({ value: v, clue: "", answer: "" })); changed(true); };
+
+    // Select active square on click
+    sub.querySelectorAll("[data-cell]").forEach(el => {
+      el.onclick = () => {
+        sel.cell = el.dataset.cell.split(",").map(Number);
+        drawForm(); drawPreview();
+        setTimeout(() => { const c = document.querySelector('#cellForm [data-f="clue"]'); if (c && !c.value) c.focus(); }, 20);
+      };
+      el.ondragstart = (e) => {
+        el.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", el.dataset.cell);
+      };
+      el.ondragend = () => {
+        el.classList.remove("dragging");
+        sub.querySelectorAll(".drag-over").forEach(x => x.classList.remove("drag-over"));
+      };
+    });
+
+    // Click deleted/empty slot to add a square back
+    sub.querySelectorAll(".bld-jcell.none[data-slot]").forEach(el => {
+      el.onclick = () => {
+        const [ci, ri] = el.dataset.slot.split(",").map(Number);
+        while (r.columns[ci].clues.length <= ri) r.columns[ci].clues.push({ deleted: true });
+        r.columns[ci].clues[ri] = { value: inferSlotVal(r, ci, ri), clue: "", answer: "" };
+        sel.cell = [ci, ri];
+        changed(true);
+        setTimeout(() => { const c = document.querySelector('#cellForm [data-f="clue"]'); if (c) c.focus(); }, 20);
+      };
+    });
+
+    // Drop target on every slot (active squares swap; deleted slots move the square there)
+    sub.querySelectorAll("[data-slot]").forEach(el => {
+      el.ondragover = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; el.classList.add("drag-over"); };
+      el.ondragleave = () => el.classList.remove("drag-over");
+      el.ondrop = (e) => {
+        e.preventDefault();
+        el.classList.remove("drag-over");
+        const raw = e.dataTransfer.getData("text/plain");
+        if (!raw || !raw.includes(",")) return;
+        const [fc, fr] = raw.split(",").map(Number);
+        const [tc, tr] = el.dataset.slot.split(",").map(Number);
+        if (!Number.isFinite(fc) || !Number.isFinite(fr) || !Number.isFinite(tc) || !Number.isFinite(tr)) return;
+        if (fc === tc && fr === tr) return;
+        if (!r.columns[fc] || !r.columns[tc]) return;
+        const need = Math.max(fr, tr) + 1;
+        while (r.columns[fc].clues.length < need) r.columns[fc].clues.push({ deleted: true });
+        while (r.columns[tc].clues.length < need) r.columns[tc].clues.push({ deleted: true });
+        const fromItem = r.columns[fc].clues[fr] || { deleted: true };
+        const toItem = r.columns[tc].clues[tr] || { deleted: true };
+        r.columns[tc].clues[tr] = fromItem;
+        r.columns[fc].clues[fr] = toItem;
+        sel.cell = [tc, tr];
+        changed(true);
+      };
+    });
+
+    sub.querySelector("#bAddCol").onclick = () => {
+      const vals = [];
+      for (let ri = 0; ri < rows; ri++) {
+        const found = r.columns.map(c => c.clues[ri]).find(cl => cl && !cl.deleted && cl.value !== "" && Number.isFinite(Number(cl.value)));
+        vals.push(found ? Number(found.value) : (ri + 1) * 100);
+      }
+      r.columns.push({ category: "", clues: (vals.length ? vals : [100, 200, 300, 400, 500]).map(v => ({ value: v, clue: "", answer: "" })) });
+      changed(true);
+    };
+    sub.querySelector("#bAddRow").onclick = () => {
+      r.columns.forEach((c, ci) => {
+        const v = nextRowValForCol(r, ci, rows);
+        while (c.clues.length < rows) c.clues.push({ deleted: true });
+        c.clues.push({ value: v, clue: "", answer: "" });
+      });
+      changed(true);
+    };
     sub.querySelector("#bDelCol").onclick = () => { if (!confirm("Remove the last category and its squares?")) return; r.columns.pop(); sel.cell = null; changed(true); };
     sub.querySelector("#bDelRow").onclick = () => { if (!confirm("Remove the bottom row of squares?")) return; r.columns.forEach(c => c.clues.pop()); sel.cell = null; changed(true); };
     sub.querySelector("#bFinal").onclick = () => { sel.cell = "final"; drawForm(); drawPreview(); };
     const cf = sub.querySelector("#cellForm");
-    if (cf && Array.isArray(sel.cell)) {
-      const [ci, ri] = sel.cell, cl = r.columns[ci].clues[ri];
+    if (cf && selClue && !selClue.deleted) {
+      const [ci, ri] = sel.cell, cl = selClue;
       bindForm(cf, cl, { keepEmpty: ["clue", "answer"] });
       drawMediaCheck(cf, cl);
-      const order = []; for (let c = 0; c < cols; c++) for (let rr = 0; rr < r.columns[c].clues.length; rr++) order.push([c, rr]);
+      const order = [];
+      for (let c = 0; c < cols; c++) {
+        for (let rr = 0; rr < r.columns[c].clues.length; rr++) {
+          const item = r.columns[c].clues[rr];
+          if (item && !item.deleted) order.push([c, rr]);
+        }
+      }
       const at = order.findIndex(([c, rr]) => c === ci && rr === ri);
-      const go = (d) => { const n = order[(at + d + order.length) % order.length]; sel.cell = n; drawForm(); drawPreview(); };
+      const go = (d) => { if (!order.length) return; const n = order[(at + d + order.length) % order.length]; sel.cell = n; drawForm(); drawPreview(); };
       cf.querySelector("#cPrev").onclick = () => go(-1);
       cf.querySelector("#cNext").onclick = () => go(1);
+      cf.querySelector("#cDel").onclick = () => {
+        if ((cl.clue || cl.answer) && !confirm("Delete this square? Squares below it will stay in place.")) return;
+        r.columns[ci].clues[ri] = { deleted: true };
+        sel.cell = null;
+        changed(true);
+      };
     } else if (cf && sel.cell === "final") {
       bindForm(cf, r.final, { keepEmpty: ["category", "clue", "answer"] });
       cf.querySelector("#fRemove").onclick = () => { if (!confirm("Remove Final Jeopardy from this board?")) return; delete r.final; changed(true); };
@@ -1274,7 +1408,7 @@ function renderEditor(ctx, gameId) {
       return { what: `Question ${sel.item + 1}`, state: { phase: "trivia_question", currentRoundId: rid, currentItemIndex: idx, currentItemId: visible[idx].id, acceptingAnswers: true, zoomIndex: 0, clockEndsAt: 0 }, note };
     }
     if (r.type === "jeopardy" && sel.view !== "card") {
-      if (Array.isArray(sel.cell) && r.columns[sel.cell[0]] && r.columns[sel.cell[0]].clues[sel.cell[1]]) {
+      if (Array.isArray(sel.cell) && r.columns[sel.cell[0]] && r.columns[sel.cell[0]].clues[sel.cell[1]] && !r.columns[sel.cell[0]].clues[sel.cell[1]].deleted) {
         const [c, rr] = sel.cell, cl = r.columns[c].clues[rr];
         return { what: `${r.columns[c].category || "Column " + (c + 1)} $${cl.value}`, state: {
           phase: "jeopardy_clue", currentRoundId: rid, clueRevealed: true, buzzersOpen: false,
@@ -1356,7 +1490,7 @@ function renderEditor(ctx, gameId) {
           <h2 class="ph-q">${esc(q.prompt || "Look at the big screen!")}</h2>
           ${pic ? `<div class="bld-ph-img"><img src="${esc(pic)}" alt="" style="${q.reveal === "blur" && (q.blurLevels || []).length ? `filter: blur(${(Number(q.blurLevels[0]) || 0) / 2}px); transform: scale(1.06);` : q.reveal === "invert" ? "filter: invert(1);" : q.zoomLevels ? `transform: scale(${q.zoomLevels[0]});` : ""}" /></div>` : (q.video || q.audio) ? `<p class="muted small">${q.audio ? "🎵" : "🎬"} The clip plays on the big screen.</p>` : ""}
           <div class="bld-ph-in">Type your answer…</div><div class="btn btn-gold" style="width: 100%; text-align: center;">Lock it in 🔒</div>`;
-      } else if (r.type === "jeopardy" && Array.isArray(sel.cell) && r.columns[sel.cell[0]]) {
+      } else if (r.type === "jeopardy" && Array.isArray(sel.cell) && r.columns[sel.cell[0]] && r.columns[sel.cell[0]].clues[sel.cell[1]] && !r.columns[sel.cell[0]].clues[sel.cell[1]].deleted) {
         const cl = r.columns[sel.cell[0]].clues[sel.cell[1]] || {};
         const pic = cl.image || cl.gif;
         body = `<div class="q-chips"><span class="chip">${esc(r.columns[sel.cell[0]].category)} · $${esc(cl.value)}</span></div><h2 class="ph-q">${esc(cl.clue || "")}</h2>${pic ? `<div class="bld-ph-img"><img src="${esc(pic)}" alt="" /></div>` : ""}<div class="bld-ph-buzz">BUZZ</div>`;

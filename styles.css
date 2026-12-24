@@ -550,6 +550,9 @@ body.route-play .card { max-width: 460px; border-radius: 22px; padding: 18px; }
 .review-row .who .av, .reveal-card .who .av { margin-right: 2px; }
 
 /* Picker */
+.av-sec { margin-top: 12px; }
+.av-sec:first-child { margin-top: 0; }
+.av-sec-title { margin: 0 0 6px; text-align: left; }
 .av-pick { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
 .av-opt { aspect-ratio: 1; border-radius: 50%; border: 2px solid transparent; cursor: pointer; font-size: clamp(1.5rem, 7.5vw, 2.1rem); display: grid; place-items: center; padding: 0; overflow: hidden;
   background: radial-gradient(circle at 30% 25%, hsl(var(--h, 140) 70% 62%), hsl(var(--h, 140) 58% 32%)); transition: transform 0.12s ease; }
@@ -747,11 +750,16 @@ body.route-build .container { max-width: 1560px; }
 .bld-q .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bld-jgrid { display: grid; gap: 6px; overflow-x: auto; }
 .bld-jcat input { font-weight: 800; text-align: center; text-transform: uppercase; font-size: 0.75rem; }
-.bld-jcell { min-height: 74px; padding: 7px; border-radius: 9px; border: 1px solid var(--line); background: rgba(18,40,140,.28); cursor: pointer; position: relative; display: flex; flex-direction: column; gap: 3px; }
+.bld-jcell { min-height: 74px; padding: 7px; border-radius: 9px; border: 1px solid var(--line); background: rgba(18,40,140,.28); cursor: grab; position: relative; display: flex; flex-direction: column; gap: 3px; transition: border-color 0.12s ease, opacity 0.12s ease, background 0.12s ease; }
+.bld-jcell:active { cursor: grabbing; }
 .bld-jcell:hover { border-color: var(--highlight); }
 .bld-jcell.on { border-color: var(--highlight); box-shadow: 0 0 0 2px color-mix(in srgb, var(--highlight) 40%, transparent); }
 .bld-jcell.empty { background: color-mix(in srgb, var(--danger) 8%, transparent); border-style: dashed; }
-.bld-jcell.none { background: transparent; border-style: dashed; opacity: 0.35; cursor: default; }
+.bld-jcell.none { background: transparent; border-style: dashed; opacity: 0.45; cursor: pointer; align-items: center; justify-content: center; }
+.bld-jcell.none:hover { opacity: 0.9; border-color: var(--highlight); background: color-mix(in srgb, var(--highlight) 8%, transparent); }
+.bld-jcell.none .add-slot { font-size: 0.7rem; font-weight: 700; color: var(--muted); pointer-events: none; }
+.bld-jcell.dragging { opacity: 0.35; }
+.bld-jcell.drag-over { border-color: var(--highlight); background: color-mix(in srgb, var(--highlight) 20%, transparent); box-shadow: 0 0 0 2px var(--highlight); opacity: 1; }
 .bld-jcell .v { color: var(--highlight); font-weight: 800; font-size: 0.75rem; }
 .bld-jcell .c { font-size: 0.7rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bld-jcell .a { font-size: 0.65rem; color: var(--muted); }

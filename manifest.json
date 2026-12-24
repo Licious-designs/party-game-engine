@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Christmas",
+      "avatars": [
+        "family/Abominable.jpeg",
+        "family/Krampus.jpeg",
+        "family/MsClaus.jpeg",
+        "family/Santa.jpeg",
+        "friends/AngryTree.jpeg",
+        "friends/BeachBumSanta.jpeg",
+        "friends/CrackOrnament.jpeg",
+        "friends/FrostyBigNaturals.jpeg"
+      ]
+    },
+    {
+      "title": "General",
+      "avatars": [
+        "family/sample-star.svg",
+        "friends/sample-party-hat.svg"
+      ]
+    }
+  ]
+}

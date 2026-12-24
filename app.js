@@ -266,17 +266,14 @@ function getVisibleItems(round, mode) {
   return items;
 }
 
-// Board values: classic boards use 200-1000. Those are shown and scored at 1/10
-// (200 -> 20) so the board matches trivia points. Boards already under 100 stay as is.
-function boardScale(round) {
-  const vals = ((round && round.columns) || []).flatMap(c => (c.clues || []).map(cl => Number(cl.value) || 0));
-  return Math.max(0, ...vals) >= 100 ? 10 : 1;
-}
+// Board values are used exactly as set on each square (no automatic /10 scaling).
 function boardVal(round, v) {
-  return Math.round((Number(v) || 0) / boardScale(round));
+  return Number(v) || 0;
 }
 function boardTop(round) {
-  const vals = ((round && round.columns) || []).flatMap(c => (c.clues || []).map(cl => boardVal(round, cl.value)));
+  const vals = ((round && round.columns) || []).flatMap(c =>
+    (c.clues || []).filter(cl => cl && !cl.deleted).map(cl => boardVal(round, cl.value))
+  );
   return Math.max(0, ...vals);
 }
 
@@ -285,23 +282,32 @@ function boardTop(round) {
 //   blur:   reveal "blur" + blurLevels [28, 14, 6] (px)   host makes it clearer
 //   invert: reveal "invert"                  negative colors until the reveal
 // pointsByLevel gives the points at each step (zoom and blur).
+function numList(v) {
+  if (Array.isArray(v)) return v.map(Number).filter(n => Number.isFinite(n));
+  if (typeof v === "string") return v.split(/[,\s]+/).filter(Boolean).map(Number).filter(n => Number.isFinite(n));
+  if (v && typeof v === "object") {
+    return Object.keys(v).sort((a, b) => Number(a) - Number(b)).map(k => Number(v[k])).filter(n => Number.isFinite(n));
+  }
+  return [];
+}
 function picMode(item) {
   if (!item || !(item.image || item.gif)) return "";
-  if (item.reveal === "blur" && Array.isArray(item.blurLevels) && item.blurLevels.length) return "blur";
+  if (item.reveal === "blur" && numList(item.blurLevels).length) return "blur";
   if (item.reveal === "invert") return "invert";
-  if (Array.isArray(item.zoomLevels) && item.zoomLevels.length) return "zoom";
+  if (numList(item.zoomLevels).length) return "zoom";
   return "";
 }
 function picSteps(item) {
   const m = picMode(item);
-  return m === "zoom" ? item.zoomLevels.length : m === "blur" ? item.blurLevels.length : 1;
+  return m === "zoom" ? numList(item.zoomLevels).length : m === "blur" ? numList(item.blurLevels).length : 1;
 }
 function picStyle(item, idx = 0, phone = false) {
   const m = picMode(item);
-  const i = Math.max(0, Math.min(Number(idx) || 0, picSteps(item) - 1));
-  if (m === "zoom") return `transform: scale(${Number(item.zoomLevels[i]) || 1});`;
+  const steps = picSteps(item);
+  const i = Math.max(0, Math.min(Number(idx) || 0, steps - 1));
+  if (m === "zoom") return `transform: scale(${numList(item.zoomLevels)[i] || 1});`;
   if (m === "blur") {
-    const px = (Number(item.blurLevels[i]) || 0) * (phone ? 0.5 : 1);
+    const px = (numList(item.blurLevels)[i] || 0) * (phone ? 0.5 : 1);
     return px > 0 ? `filter: blur(${px}px); transform: scale(1.06);` : "";
   }
   if (m === "invert") return "filter: invert(1);";
@@ -309,10 +315,12 @@ function picStyle(item, idx = 0, phone = false) {
 }
 
 function getItemPoints(item, zoomIndex = 0) {
-  if (Array.isArray(item.pointsByLevel) && item.pointsByLevel.length > 0) {
-    return item.pointsByLevel[Math.min(zoomIndex, item.pointsByLevel.length - 1)];
+  const levels = numList(item && item.pointsByLevel);
+  if (levels.length > 0) {
+    const i = Math.max(0, Math.min(Number(zoomIndex) || 0, levels.length - 1));
+    return levels[i];
   }
-  return item.points || 10;
+  return Number(item && item.points) || 10;
 }
 
 function getYouTubeEmbedUrl(url, start, end) {
@@ -697,7 +705,7 @@ function defaultRules(round, mode) {
   const secs = (items.find(i => i.seconds) || {}).seconds;
   const rules = [{ icon: "📱", text: "Answer on your phone", sub: "Capitals and punctuation don't matter" }];
   if (zoomItem) {
-    const pts = zoomItem.pointsByLevel || [];
+    const pts = numList(zoomItem.pointsByLevel);
     rules.push({ icon: picMode(zoomItem) === "blur" ? "🌫️" : "🔍", text: pts.length ? `${pts.join(" → ")} pts` : "Answer early for more", sub: picMode(zoomItem) === "blur" ? "Points drop as the picture gets clearer" : "Points drop as it zooms out" });
   } else if (items.length) {
     const pts = [...new Set(items.map(i => getItemPoints(i)))];
@@ -1594,7 +1602,7 @@ function renderHostCenter(roomCode, access) {
           const clue = cols[c].clues && cols[c].clues[r];
           const tid = `${roundId}_${c}_${r}`;
           const isUsed = !!usedTiles[tid];
-          if (!clue) {
+          if (!clue || clue.deleted) {
             cellsHtml += `<div class="jeopardy-tile used">—</div>`;
           } else {
             cellsHtml += `<button class="jeopardy-tile ${isUsed ? "used" : ""}" data-col="${c}" data-row="${r}" data-tid="${tid}">$${boardVal(round, clue.value)}${clue.dailyDouble && !isUsed ? " ★" : ""}</button>`;
@@ -1624,6 +1632,7 @@ function renderHostCenter(roomCode, access) {
           const r = Number(tile.dataset.row);
           const tid = tile.dataset.tid;
           const clue = cols[c].clues[r];
+          if (!clue || clue.deleted) return;
           try { await remove(ref(db, `rooms/${roomCode}/buzzes/${tid}`)); } catch (e) {}
           await update(ref(db, `rooms/${roomCode}/state`), {
             phase: "jeopardy_clue",
@@ -1714,7 +1723,7 @@ function renderHostCenter(roomCode, access) {
             </div>
             <div>
               <label class="muted">Wager</label>
-              <input type="number" id="ddWagerInput" value="${ac.value}" min="0" step="${boardScale(round) > 1 ? 5 : 50}" style="margin-top: 4px;" />
+              <input type="number" id="ddWagerInput" value="${ac.value}" min="0" step="1" style="margin-top: 4px;" />
             </div>
           </div>
           <div style="display: flex; gap: 10px; margin-top: 16px;">
@@ -1970,7 +1979,7 @@ function renderHostCenter(roomCode, access) {
     const item = items[idx];
     if (!item) return;
 
-    const zoomIdx = state.zoomIndex || 0;
+    const zoomIdx = Number(state.zoomIndex) || 0;
     const maxZoomIdx = picSteps(item) - 1;
     const currentPts = getItemPoints(item, zoomIdx);
     const playersObj = roomData.players || {};
@@ -2026,8 +2035,10 @@ function renderHostCenter(roomCode, access) {
         </h4>
         ${answerEntries.length === 0 ? `<p class="muted">Waiting for players to submit on their phones...</p>` : answerEntries.map(([uid, ans]) => {
           const pName = (playersObj[uid] && playersObj[uid].name) || "Player";
-          const maxPts = getItemPoints(item, ans.zoomLevel || 0);
+          const ansStep = Number(ans.zoomLevel) || 0;
+          const maxPts = getItemPoints(item, ansStep);
           const halfPts = Math.round(maxPts / 2);
+          const stepBadge = picSteps(item) > 1 ? `<span class="chip" style="margin-left: 6px; font-size: 0.72rem;">Step ${ansStep + 1} · ${maxPts} pts</span>` : "";
           const statusClass = ans.gradeStatus === "auto" || ans.gradeStatus === "full" ? "graded-full" : ans.gradeStatus === "half" ? "graded-half" : ans.gradeStatus === "zero" ? "graded-zero" : "";
           const badge = ans.gradeStatus === "auto" ? `<span class="decided-stamp ok">✓ Auto-matched +${ans.awarded}</span>`
             : ans.graded ? `<span class="decided-stamp ${ans.awarded > 0 ? "ok" : "zero"}">${ans.awarded > 0 ? `✓ Decided +${ans.awarded}` : "✕ Decided 0"}</span>`
@@ -2037,7 +2048,7 @@ function renderHostCenter(roomCode, access) {
           return `
             <div class="review-row ${statusClass} ${ans.graded ? "is-decided" : "is-pending"}">
               <div>
-                <strong class="who">${avatarHtml(playersObj[uid], uid, roomData.meta || {}, "xs")}${escapeHtml(pName)}</strong> ${badge}
+                <strong class="who">${avatarHtml(playersObj[uid], uid, roomData.meta || {}, "xs")}${escapeHtml(pName)}</strong>${stepBadge} ${badge}
                 <div style="font-size: 1.15rem; margin-top: 4px;">"${escapeHtml(ans.text)}"</div>
               </div>
               <div style="display: flex; gap: 6px;">
@@ -2822,8 +2833,7 @@ function renderScreen(roomCode, params) {
       const item = items[idx];
       if (!item) return;
 
-      const zoomIdx = state.zoomIndex || 0;
-      const zoomScale = Array.isArray(item.zoomLevels) ? item.zoomLevels[Math.min(zoomIdx, item.zoomLevels.length - 1)] : 1;
+      const zoomIdx = Number(state.zoomIndex) || 0;
       const pts = getItemPoints(item, zoomIdx);
       const itemAnswers = (val.answers && val.answers[state.currentRoundId] && val.answers[state.currentRoundId][item.id]) || {};
 
@@ -2883,7 +2893,7 @@ function renderScreen(roomCode, params) {
         <div class="kicker">The answer is</div>
         <h1 class="reveal-hero display grad-text">${escapeHtml((item.answers || [])[0] || "")}</h1>
         ${item.prompt ? `<p class="muted" style="font-size: clamp(1rem, 1.4vw, 1.4rem); max-width: 900px;">${escapeHtml(item.prompt)}</p>` : ""}
-        ${item.image ? `<div class="zoom-frame" style="height: 220px; max-width: 420px;"><img class="zoom-img" src="${escapeHtml(item.image)}" style="transform: scale(1);" /></div>` : ""}
+        ${(item.image || item.gif) ? `<div class="zoom-frame" style="height: 220px; max-width: 420px;"><img class="zoom-img" src="${escapeHtml(item.image || item.gif)}" style="transform: scale(1); filter: none;" /></div>` : ""}
         <div class="reveal-grid">
           ${answerList.length === 0 ? `<p class="muted">No answers submitted.</p>` : answerList.map(([uid, ans]) => {
             const name = (playersObj[uid] && playersObj[uid].name) || "Player";
@@ -2922,11 +2932,12 @@ function renderScreen(roomCode, params) {
       for (let r = 0; r < maxRows; r++) {
         for (let c = 0; c < cols.length; c++) {
           const clue = cols[c].clues && cols[c].clues[r];
+          const hasClue = !!(clue && !clue.deleted);
           const tid = `${state.currentRoundId}_${c}_${r}`;
           const isUsed = !!usedTiles[tid];
-          const glyph = clue && !isUsed ? mediaGlyph(clue) : "";
+          const glyph = hasClue && !isUsed ? mediaGlyph(clue) : "";
           if (glyph) glyphsUsed.add(glyph);
-          cellsHtml += `<div class="jeopardy-tile ${isUsed || !clue ? "used" : ""}">${clue && !isUsed ? `$${boardVal(round, clue.value)}` : ""}${glyph ? `<span class="tile-media">${glyph}</span>` : ""}</div>`;
+          cellsHtml += `<div class="jeopardy-tile ${isUsed || !hasClue ? "used" : ""}">${hasClue && !isUsed ? `$${boardVal(round, clue.value)}` : ""}${glyph ? `<span class="tile-media">${glyph}</span>` : ""}</div>`;
         }
       }
       const legendNames = { "📷": "picture", "🎬": "video", "🎵": "music" };
@@ -3285,6 +3296,7 @@ async function joinRoom(code, name, avatar) {
   let earlyLockoutUntil = 0;
   let pickerOpen = false;
   let lastSnap = null;
+  let liveZoomIdx = 0;
   const renderAgain = () => { if (lastSnap) handle(lastSnap); };
 
   // Fixed bar at the top of every phone screen: avatar, name, score.
@@ -3531,16 +3543,17 @@ async function joinRoom(code, name, avatar) {
 
       const itemAnswers = (val.answers && val.answers[state.currentRoundId] && val.answers[state.currentRoundId][item.id]) || {};
       const myAns = itemAnswers[currentUser.uid];
-      const zoomIdx = state.zoomIndex || 0;
-      const zoomScale = Array.isArray(item.zoomLevels) ? item.zoomLevels[Math.min(zoomIdx, item.zoomLevels.length - 1)] : 1;
+      const zoomIdx = Number(state.zoomIndex) || 0;
       const pts = getItemPoints(item, zoomIdx);
       const nPlayers = Object.keys(val.players || {}).length;
       const nLocked = Object.keys(itemAnswers).length;
       const lockLine = `${nLocked} of ${plural(nPlayers, "player")} locked in`;
 
+      liveZoomIdx = zoomIdx;
+
       // While typing, only patch the changing bits so the keyboard stays up.
       const existingInput = document.getElementById("triviaAnswerInput");
-      if (existingInput && !myAns && state.acceptingAnswers && existingInput.dataset.itemId === item.id) {
+      if (existingInput && !myAns && state.acceptingAnswers && existingInput.dataset.itemId === String(item.id)) {
         const badge = document.getElementById("playerPtsBadge");
         if (badge) badge.textContent = `Worth ${pts}`;
         existingInput.dataset.zoom = String(zoomIdx); // the answer is worth what's showing now
@@ -3599,7 +3612,7 @@ async function joinRoom(code, name, avatar) {
           await set(ref(db, `rooms/${code}/answers/${state.currentRoundId}/${item.id}/${currentUser.uid}`), {
             text,
             submittedAt: serverTimestamp(),
-            zoomLevel: Number(input.dataset.zoom) || 0,
+            zoomLevel: liveZoomIdx,
             graded: false,
             awarded: 0
           });
